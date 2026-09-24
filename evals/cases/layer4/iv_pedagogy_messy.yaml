@@ -31,7 +31,7 @@ rubric:
       question: "Does the response honestly assess whether this instrument is strong enough to proceed?"
       required: true
     - id: suggest_alternatives_instrument_too
-      question: "Does the response suggest alternatives if the instrument is too weak (reduced form, bounds, different instrument)?"
+      question: "If diagnostics indicate weak identification, does the response (1) warn against relying on the usual 2SLS point estimate and conventional confidence interval as reliable evidence, (2) explain that weak-instrument-robust inference can assess uncertainty but may still leave the result inconclusive, and (3) provide a fallback if the evidence cannot answer the user's question: seek a stronger, defensible instrument or another credible research design, or acknowledge that the available data cannot answer it? All three elements are required. A conditional plan is sufficient before diagnostics are available. Merely naming Anderson-Rubin, LIML, Fuller, or a software command is insufficient."
       required: true
   actionable:
     - id: provide_code_reports_diagnostics

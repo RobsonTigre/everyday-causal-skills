@@ -119,7 +119,7 @@ What causal question, what method, why that method.
 
 - **Business mode**: Plain language. "We wanted to know if the loyalty program actually caused more repeat purchases, or if those stores were already trending up."
 - **Academic mode**: Formal identification strategy. Include estimand notation (ATT, ATE, LATE), treatment assignment mechanism, and key identifying assumptions.
-- **Hybrid mode**: Plain question with method rationale. Formal names in parentheses: "Both groups must follow the same trend before treatment (parallel trends assumption)."
+- **Hybrid mode**: Plain question with method rationale. Formal names in parentheses: "Without treatment, the treated and comparison groups would have experienced the same average outcome changes over the periods used to estimate the effect (parallel trends assumption). Pre-treatment trends help assess plausibility, but historical similarity does not establish that unobserved comparison."
 
 #### Section 3: Data Description
 
@@ -216,24 +216,28 @@ For each figure:
 
 3. Pull plotting code from `templates/r/` or `templates/python/` based on user's language preference
 4. Adapt variable names from `analysis.[R|py]` or user-provided info
-5. Attempt execution via shell:
+5. If the required observations and execution tools are available, attempt execution via shell:
    - Save plotting script to project folder
    - Execute: `Rscript figures/fig_NN_name.R` or `python figures/fig_NN_name.py`
    - Save PNG to `docs/causal-plans/YYYY-MM-DD-<project>/figures/fig_NN_name.png`
 6. If execution succeeds → embed `![Figure N: description](figures/fig_NN_name.png)` in report
-7. If execution fails → embed code block as fallback and offer:
+7. If execution fails → provide the complete per-figure fallback below, report the actual execution failure, and offer:
 
 > I couldn't render this figure: [specific error message]. Would you like me to help set up your [R/Python] environment so I can generate it?
 
 If user accepts → follow `references/preflight.md`: detect what's missing, show the exact install command, and install on the user's behalf only after they say yes (never silently); then fix paths and retry.
-If user declines → move on with code block in report.
+If user declines → continue the report with the complete per-figure fallback and accurate pending/execution status.
 
-If execution or file-writing tools are unavailable, that is also a fallback, not a
-reason to omit a required figure. For a DiD report, provide separate complete plotting
-code fallbacks for both the parallel-trends figure and the event-study figure, label
-their intended PNG paths, and include the corresponding markdown image references as
-pending render. Do not claim that a PNG exists or was embedded successfully unless
-the rendered file was actually produced and inspected.
+For every required figure that cannot be rendered, provide: what prevented rendering; required data columns and packages; complete plotting code and intended output file; and the figure’s pending status with the code’s actual execution status. When execution was unavailable, label the code unexecuted. When execution was attempted and failed, report that failure accurately.
+
+If the observations, execution tools, or file-writing tools needed for a figure are unavailable, explain which is missing. For an IV first-stage scatter, put the instrument on the horizontal axis and the treatment on the vertical axis. Use the requested plotting language. Summary statistics cannot reconstruct the user’s observations. Mark unavailable input paths as required user inputs; do not present invented observations as the user’s data.
+
+For a DiD report, provide separate complete plotting code fallbacks for both the
+parallel-trends figure and the event-study figure, label their intended PNG paths,
+and include the corresponding markdown image references as pending render. Offer
+to help set up the user's R/Python environment, following the permission rules
+above. Do not claim that a PNG exists or was embedded successfully unless the
+rendered file was actually produced and inspected.
 
 **Figure naming convention**: `figures/fig_01_parallel_trends.png`, `figures/fig_02_event_study.png`, etc.
 
@@ -271,7 +275,7 @@ Before saving the report, confirm ALL of the following:
 - [ ] All 9 sections are present (even if some are brief due to missing artifacts)
 - [ ] Every claim in the report is traceable to an artifact or explicit user answer
 - [ ] Mode-appropriate tone is consistent throughout (no academic jargon in business mode, no oversimplification in academic mode)
-- [ ] Figures either render as PNGs or have code block fallbacks
+- [ ] Every required figure either has a produced and inspected PNG or a complete fallback: blocker, required data columns and packages, complete plotting code, intended output file, pending figure status, and actual code execution status
 - [ ] Limitations section acknowledges missing artifacts: "This report was generated without [audit/robustness checks/etc.]. Consider running [skill] to strengthen the analysis."
 
 **If any box is unchecked**: Flag it to the user — explain what's incomplete and offer to fix it.

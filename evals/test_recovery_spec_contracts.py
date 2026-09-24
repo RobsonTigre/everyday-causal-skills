@@ -358,7 +358,7 @@ def test_valid_failure_skill_repairs_are_pinned():
     pins = {
         "causal-planner": (
             "First-turn minimum deliverable",
-            "When more than one design is credible",
+            "When more than one design is plausible",
             "For partial exposure",
         ),
         "causal-matching": (

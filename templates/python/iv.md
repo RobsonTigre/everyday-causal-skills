@@ -62,19 +62,19 @@ first_stage = smf.ols("endogenous ~ instrument + control1 + control2", data=df).
 print("=== First Stage ===")
 print(first_stage.summary())
 
-# F < 10 = weak instrument — 2SLS unreliable, use Anderson-Rubin CIs instead
+# Weak identification: robust inference may remain inconclusive and still requires instrument validity
 # Use the F-test for the instrument coefficient specifically
 f_test = first_stage.f_test("instrument = 0")
 f_stat = float(f_test.fvalue)
 f_pval = float(f_test.pvalue)
 print(f"\nFirst-stage F-statistic: {f_stat:.2f} (p = {f_pval:.4f})")
-print(f"Rule of thumb: F > 10 suggests instrument is not weak")
+print(f"Conventional first-stage F alone does not establish reliable IV inference or instrument validity.")
 ```
 
 ## Estimation — Reduced Form
 
 ```python
-# Reduced form: instrument → outcome directly. Should be significant if the causal chain works
+# Reduced form: instrument → outcome directly. A valid, relevant instrument need not give a significant reduced form; this does not test validity
 reduced_form = smf.ols("outcome ~ instrument + control1 + control2", data=df).fit()
 print("=== Reduced Form ===")
 print(reduced_form.summary())
@@ -109,7 +109,7 @@ print(f"95% CI: [{iv_ci['lower']:.4f}, {iv_ci['upper']:.4f}]")
 
 ```python
 # --- Wu-Hausman Test (endogeneity test) ---
-# Hausman test: if OLS and IV disagree significantly, endogeneity is confirmed
+# Hausman test: interpret only with valid, adequately strong instruments; a difference alone does not confirm endogeneity
 ols_model = smf.ols("outcome ~ endogenous + control1 + control2", data=df).fit()
 
 # Manual Wu-Hausman: include first-stage residuals in OLS
@@ -120,16 +120,16 @@ hausman_test = smf.ols(
 hausman_t = hausman_test.tvalues["fs_resid"]
 hausman_p = hausman_test.pvalues["fs_resid"]
 print(f"Wu-Hausman t-stat on first-stage residual: {hausman_t:.3f} (p = {hausman_p:.4f})")
-print("Significant p => evidence of endogeneity; IV is preferred over OLS")
+print("Wu-Hausman interpretation requires valid instruments and appropriate inference; significance alone does not justify IV.")
 
 # --- Weak Instrument Diagnostics ---
 print(f"\nFirst-stage F: {f_stat:.2f}")
 if f_stat < 10:
     print("WARNING: Potential weak instrument (F < 10)")
 elif f_stat < 23.1:
-    print("NOTE: F > 10 but below Stock-Yogo 5% critical value (23.1 for one instrument)")
+    print("This F value alone does not establish adequate strength; use critical values matched to the statistic and error structure.")
 else:
-    print("Instrument appears strong by Stock-Yogo standards")
+    print("Exceeding these screening cutoffs alone does not establish reliable IV inference or instrument validity.")
 
 # --- Over-identification test (if >1 instrument) ---
 # With a single instrument the model is exactly identified; no Sargan test possible

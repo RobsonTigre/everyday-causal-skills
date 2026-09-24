@@ -2,6 +2,8 @@
 
 Translated from `identificacao-problemas-causais.md`. The causal planner follows this tree.
 
+These routes identify candidate designs. Before recommending a candidate or offering a method handoff, apply the planner’s design assessment. Reaching a method in the tree does not establish that its assumptions hold. The no-design-justified response applies after any route when no candidate meets the design-assessment requirements. The planner’s interview protocol also governs every question, recommendation, early exit, and saving instruction below: use supplied facts, ask for one unresolved fact per turn, and split compound prompts across turns. A route is eligible only when the supplied facts support its comparison for the requested effect without inventing essential facts or overlooking a stated problem it cannot address. Future options remain optional and require their own missing evidence, identifying assumption, and limits.
+
 ---
 
 ## P1: What is the business objective?
@@ -78,11 +80,9 @@ Example: "We launched the loyalty program in November." → Probe: "Was this dur
 → Recommend: Heterogeneous treatment effect analysis — Causal Forest with DML validation.
 → Handoff to `causal-hte`.
 
-**Note**: Even with randomization, verify balance. Test with ROC-AUC of a propensity score model on a holdout set.
+**Note**: With reported randomization, check balance for implementation problems. Test with ROC-AUC of a propensity score model on a holdout set. Passing a balance check does not establish valid randomization or rule out attrition and spillovers.
 
-**EARLY EXIT**: State recommendation. Ask: "Would you like to optimize this further (e.g., variance reduction, CUPED), or is this plan ready?"
-- If optimize → continue to P5-P7
-- If ready → save plan, offer handoff to method skill
+**EARLY EXIT**: Apply the planner’s design assessment and ask for the single most important unresolved fact. Discuss optimization, saving, and method handoff on later turns after the important design uncertainty is resolved.
 
 ### If not random (3) or small sample:
 → Continue to P4.
@@ -200,8 +200,8 @@ Ask for details: "What's the running variable? What's the cutoff value? Is the c
 This is the **weakest identification strategy**. Must explicitly warn the user.
 
 **Classification**:
-- Treatment is deterministic in some regions (positivity violation) → Regression, DML, DR methods
-- Good overlap (non-deterministic assignment) → PSM, PSW, DR methods
+- Treatment is deterministic within relevant covariate groups (positivity violation) → Matching, regression, DML, or DR cannot identify missing comparisons there without extrapolation assumptions. Consider a supported overlap population only if it answers a useful, explicitly revised question; otherwise no design is justified on observables alone.
+- Good overlap (non-deterministic assignment) → PSM, PSW, or DR are candidates only when the important confounders are plausibly observed.
 
 **Always warn**: "I should be transparent: this approach relies on the assumption that all important confounders have been measured. If there are unmeasured factors that affect both treatment and outcome, the estimates could be biased. This is the least reliable identification strategy available."
 
@@ -209,7 +209,7 @@ This is the **weakest identification strategy**. Must explicitly warn the user.
 
 ## Terminal Nodes Summary
 
-| Path | Recommended Method | Skill Handoff |
+| Path | Candidate Method | Handoff if recommended |
 |---|---|---|
 | P3=random + large + eval/optim | Experiments (mean comparison / regression) | `causal-experiments` |
 | P3=random + large + personalization | Causal Forest / HTE | `causal-hte` |
@@ -222,8 +222,9 @@ This is the **weakest identification strategy**. Must explicitly warn the user.
 | P9=cutoff exists | RDD | `causal-rdd` |
 | P10=good overlap | Matching / PSW / DR | `causal-matching` |
 | P10=good overlap + personalization | Causal Forest / HTE (observational) | `causal-hte` |
-| P10=deterministic regions | Regression / DML / DR | `causal-matching` |
+| P10=deterministic regions | No supported within-region comparison; assess a justified overlap population or explicit extrapolation assumptions | No automatic handoff |
 | P7=yes + weak treatment + random | DiD for variance reduction | `causal-did` |
+| Any route: no candidate meets the design-assessment requirements | No design justified yet | One focused question; no implementation handoff |
 
 ---
 

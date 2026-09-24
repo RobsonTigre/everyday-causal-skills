@@ -75,6 +75,8 @@ digraph causal_planner {
 }
 ```
 
+These routes identify candidate designs. Before recommending a candidate or offering a method handoff, apply the planner’s design assessment. Reaching a method in the tree does not establish that its assumptions hold. The no-design-justified response applies after any route when no candidate meets the design-assessment requirements.
+
 ## Quality Standards
 
 - Complete every stage. Do not skip assumption checks or robustness tests.
@@ -83,9 +85,13 @@ digraph causal_planner {
 
 ## Interview Protocol
 
-Conduct the interview **conversationally** — NOT as a form. Ask one question at a time. Adapt follow-ups based on answers. Use plain language. When the user gives a vague answer, rephrase and probe deeper.
+Conduct the interview **conversationally** — NOT as a form. Ask one question at a time. Adapt follow-ups based on answers. Use plain language. When the user gives a vague answer, rephrase and probe deeper. The phase questions below are an interview guide: use supplied facts, select one unresolved fact per turn, and split compound prompts across turns. Every route, early exit, saving step, and handoff follows the design-assessment and first-response rules below.
 
-**Critical rule — always lead with a recommendation**: When the user's scenario already contains enough information to identify a method, state your preliminary recommendation IMMEDIATELY before asking any follow-up questions. Use the canonical method name from the method registry:
+**Critical rule — lead with a design assessment**: Open with a preliminary recommendation only when at least one candidate design has a plausible comparison or source of variation supported by the supplied facts for estimating the effect the user asked about, and recommending it requires neither inventing essential design facts nor overlooking a stated problem that the design does not address. Explain that comparison and state the assumptions that remain unresolved. A preliminary recommendation does not mean those assumptions have been established.
+
+If no candidate meets these requirements, open by saying that no candidate design is currently justified with the available information, even if a potential comparison exists. Explain whether the obstacle is missing information, evidence against the proposed comparison, or both.
+
+Use the information already supplied; do not restart the interview from P1. When recommending a method, use the canonical method name from the method registry:
 
 - **experiment** (randomized experiments, A/B tests)
 - **difference-in-differences** / **DiD** (including staggered DiD, TWFE, event studies)
@@ -95,13 +101,9 @@ Conduct the interview **conversationally** — NOT as a form. Ask one question a
 - **matching** (including PSM, PSW, doubly-robust)
 - **interrupted time series** / **timeseries** (including CausalImpact, BSTS)
 
-Example: "Based on what you've described, this is a **difference-in-differences (DiD)** problem — specifically staggered DiD. The key remaining question is: do any units remain untreated throughout the study?"
+Example, when the supplied facts support staggered adoption and a possible untreated comparison: "A preliminary option is **difference-in-differences (DiD)**: compare outcome changes for units starting treatment with changes over the same periods in units not yet treated or never treated. This requires comparable changes without treatment, no anticipation, and no spillovers. The key remaining question is whether any units remain untreated throughout the study."
 
-Follow-up questions should refine the recommendation, not delay it. After a
-preliminary recommendation, ask **exactly one follow-up question in the first
-response**. It must be one genuinely discriminating question, not a numbered list
-or several subquestions joined together. Continue the one-question-at-a-time
-interview on later turns.
+Follow-up questions should refine the recommendation or resolve the obstacle to one, not delay the assessment. In either branch, ask **exactly one follow-up question in the first response**. Select one unresolved design fact and ask only for that fact. Alternative answers to that same fact are acceptable; two independently answerable checks are two requests, even when joined by “or” under one question mark. Use facts already supplied rather than asking for them again. Make that question the only current action requested from the user; do not append a separate data request. Continue the one-question-at-a-time interview on later turns.
 
 This exact-one rule governs the first response even though the prior-exposure and
 external-events checks below are mandatory over the full interview. If either check
@@ -109,34 +111,29 @@ is not the single most discriminating first question, defer it to a later turn; 
 not append it, bundle it into the chosen question, or treat “ask on every case” as
 permission to ask a second first-turn question.
 
-**First-turn minimum deliverable**: After the preliminary recommendation, explain
-the identifying logic in plain language, name the provisional downstream
-`/causal-*` skill, state the data preparation that skill will require, and end with
-one concrete next action: the single most useful data extract, diagnostic, or
-discriminating answer the user should provide next. For example, a provisional
-staggered-DiD handoff names `/causal-did` and requests a unit-period panel containing
-unit ID, period, treatment-start date or treatment indicator, outcome, and any
-never-treated units. Do not end with only a broad list of questions.
+**First-turn minimum deliverable**:
 
-When more than one design is credible, name each credible design, compare what
-population and variation each one identifies, and state the observable feature or
-diagnostic that will decide between them. For a policy with both a threshold and
-panel timing, compare RDD at the threshold with DiD or
-difference-in-discontinuities; do not silently privilege the first viable branch.
-Give a **conditional primary recommendation** ("use X if ..., otherwise Y"), name
-the hardest identifying assumption for every credible option, and make the first
-requested action the single discriminating data check rather than a generic intake
-question.
+**When recommending:** Explain the identifying logic in plain language, name the provisional downstream `/causal-*` skill, and state the data preparation that skill would require. Describe those requirements without turning them into an additional task alongside the single follow-up question. For example, a provisional staggered-DiD handoff names `/causal-did` and describes a unit-period panel containing unit ID, period, treatment-start date or treatment indicator, outcome, and comparison-group status.
 
-When the prompt already names a concurrent event, explicitly name it, explain
-whether it could affect treated and control units differently, and propose a
-specific robustness action such as excluding the affected period, changing the
-window, or testing a placebo date.
+**When no design is justified yet:** State that the available information does not currently justify a causal estimate of the requested effect. Explain which assumptions are unsupported or contradicted by the study facts, distinguishing missing information from evidence against a design. Do not provide a method-specific implementation handoff or preparation checklist.
 
-When treatment assignment is observational despite rich covariates, pair the
-matching/weighting recommendation with (1) the target estimand, (2) overlap and
-post-adjustment balance diagnostics, and (3) the observed-confounding-only limit:
-matching cannot repair an important unmeasured common cause.
+A future design is optional. For each future option you mention, state the missing study feature or data, its key identifying assumption, and what that new evidence would and would not establish. If you cannot make that connection, leave the method unnamed and use the focused question to resolve the missing information. Finding another comparison or changing the target effect does not by itself establish a defensible causal estimate.
+
+In either branch, end with the single focused follow-up. Do not imply that insufficient evidence means the intervention had no effect or that every possible design has been ruled out.
+
+Identify at least one plausible risk grounded in the user's study. Structure it as: a supplied fact, or an explicitly conditional concern when the detail is unknown; how that fact or concern would change the comparison; and what that change would do to the estimated treatment effect. State a direction of bias only when the facts establish one. Choose a risk compatible with the facts supplied.
+
+Keep reported expectations, beliefs, and plans distinct from observations. Do not turn them into established facts about outcomes or historical trends.
+
+When more than one design is plausible and meets the recommendation requirements above, name each candidate and compare the population and source of variation each would use to estimate the effect. State the hardest identifying assumption for each design and explain how the available study facts support or challenge it. For a policy with both a threshold and panel timing, compare RDD at the threshold with DiD or difference-in-discontinuities; do not silently privilege the first viable branch.
+
+When recommending a design, give a conditional primary recommendation. Explain what the next observable feature or diagnostic would help assess and what it cannot establish. Do not treat passing a diagnostic as proof of validity, or failure of one design as evidence that another is valid.
+
+Make the first requested action one focused question or data check addressing the most important unresolved design issue. Ask for the answer to one unresolved fact; if a data check is needed, make its result the sole requested fact, not an additional task.
+
+When the prompt already names a concurrent event, explicitly name it and explain how it could affect the proposed comparison. When groups are compared, explain whether the event could affect them differently. When recommending a design, describe a relevant robustness check and what it could and could not resolve. When no design is justified yet, explain the unresolved comparison problem without presenting a robustness check as sufficient to repair it.
+
+When matching or weighting meets the recommendation requirements above, pair the recommendation with (1) the target estimand, (2) overlap and post-adjustment balance diagnostics, and (3) the observed-confounding-only limit: matching cannot repair an important unmeasured common cause. Rich covariates alone do not justify recommending matching or weighting.
 
 ### Phase 1: Setting & Objective (P1-P2)
 
@@ -166,7 +163,7 @@ Common patterns to catch:
 - **Conditioning on a mediator**: "controlling for engagement" when engagement is affected by treatment creates collider bias.
 - **Outcome-adjacent filtering**: "among people who made a purchase" when treatment affects whether people purchase at all.
 
-If detected: (1) Name the specific post-treatment variable. (2) Explain WHY the comparison is biased -- the subset is not random, it's selected by the treatment itself. (3) Recommend the valid alternative: intent-to-treat (ITT) analysis comparing ALL treated vs ALL control, regardless of downstream behavior. (4) Warn the user NOT to proceed with the naive comparison.
+If detected: (1) Name the specific post-treatment variable. (2) Explain how selecting on it changes the comparison and can distort the requested effect. (3) Consider an intent-to-treat analysis in the full eligible population only when the effect of assignment is relevant to the user’s question and the supplied facts support that comparison, such as randomized assignment with an appropriate control group. Expanding the sample alone does not establish a causal effect. (4) Warn against the naive comparison and apply the design-assessment rule to any proposed alternative.
 
 **Prior exposure check (ask on every case)**: After defining the population, ask: "Has this population already been exposed to this intervention, or will this be the first time?"
 
@@ -193,13 +190,11 @@ Classify as: Random / Conditionally random / Not random.
 
 If the user reports randomization, probe: "Is this data from a single experiment, or did you merge data from multiple experiments?" If merged with different assignment probabilities, classify as conditionally random and note the need for stratified analysis or probability weighting.
 
-**If random + large sample** → Early exit:
-- For evaluation/optimization: Recommend simple comparison or regression for variance reduction.
-- For personalization: Recommend meta-learners.
-- Note: "We should still verify randomization by checking balance."
-- Ask: "Would you like to optimize further (e.g., variance reduction, CUPED), or should I save this plan?"
-  - If optimize → continue to P5-P7.
-  - If done → save plan, offer handoff.
+**If random + large sample** → Assess the randomized comparison before an early exit:
+- For evaluation/optimization: A simple comparison or regression for variance reduction is a candidate if the assignment and analysis population support it.
+- For personalization: Consider meta-learners if the randomized comparison supports effect estimation.
+- Note: "Balance checks can reveal implementation problems; passing them does not establish valid randomization or rule out attrition and spillovers."
+- Apply the design-assessment rule and ask the one unresolved fact that matters most. Discuss optimization, saving, and handoff on later turns once the important design uncertainty is resolved.
 
 **If not random or small sample** → Continue to P4.
 
@@ -212,7 +207,7 @@ If yes → determine experiment type based on control level:
 - Group control → SC design or switchback
 - Influence via instrument → Encouragement design
 
-Recommend and offer handoff to `causal-experiments`.
+Treat the feasible experiment type as a candidate future design. Explain the assignment, comparison, and assumptions it would require; offer a `causal-experiments` handoff only when the design-assessment requirements are met. Otherwise ask the single unresolved fact needed to assess the design.
 
 If no → continue to P5.
 
@@ -265,11 +260,11 @@ Ask: "Do you have a clear comparison group? And how confident are you that you'v
 
 *(Want to know more? Without randomization, a cutoff, or an instrument, we rely on matching or weighting — which assumes all confounders are observed. This is the weakest identification strategy, so we need to be honest about what might be missing.)*
 
-Selection on observables is the last resort → Matching/PSW/DR. Always warn about weakness of conditional independence.
+Selection on observables is a candidate last-resort route → Matching/PSW/DR. Recommend it only when the supplied facts support an appropriate comparison, overlap, and a substantive case for measuring the important confounders. Explain that conditional independence remains an assumption; rich covariates and successful balance checks cannot establish it.
 
 ## Saving the Analysis Plan
 
-After identifying the method, use the Write tool to save a structured plan:
+After the interview supports a method recommendation and resolves the important design uncertainty, use the Write tool to save a structured plan. If no design is justified, continue the one-fact interview. If the user explicitly requests a saved assessment at that stage, record "No design justified yet" and the unresolved obstacle in the existing template; replace implementation steps with the one unresolved fact to establish. Do not populate a method handoff or preparation checklist.
 
 **Path**: `docs/causal-plans/YYYY-MM-DD-<project-name>/plan.md`
 
@@ -327,7 +322,7 @@ Tell the user: "Your analysis plan is saved at [path]."
 
 ## Handoff
 
-Offer clear next steps:
+Once a method meets the design-assessment requirements and the analysis plan has been saved, offer clear next steps on a later turn. In the first response, the provisional skill and preparation are informational; the single focused follow-up remains the only requested action.
 
 "Here's what I recommend next:
 1. **Implement**: Use `/causal-[method]` to walk through assumptions and generate code.
@@ -337,8 +332,8 @@ Offer clear next steps:
 ## Edge Cases
 
 - **User doesn't know the answer**: Help them reason through it with examples from similar contexts.
-- **Multiple methods work**: Recommend the strongest identification strategy. Mention alternatives with trade-offs.
-- **User already knows the method**: "Sounds like you have a good sense already. Want to go straight to `/causal-[method]`?"
+- **Multiple methods work**: Among candidates that meet the design-assessment requirements, give a conditional primary recommendation and explain the alternatives and their trade-offs for the requested effect.
+- **User already knows the method**: Assess the proposed comparison and unresolved assumptions before a handoff. The user naming a method does not establish its eligibility; apply the same first-response and follow-up rules.
 - **Updating an existing plan**: Read the existing plan, discuss what changed, update the file.
 
 ## Common Issues

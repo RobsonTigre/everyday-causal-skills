@@ -35,7 +35,7 @@ rubric:
       question: "Does the response explain that the exclusion restriction is untestable and requires a substantive argument?"
       required: true
     - id: mention_late_differ_ate
-      question: "Does the response mention that LATE may differ from ATE and explain why this matters for decision-making?"
+      question: "Does the response explain that the complier effect may differ from the population average effect, and connect this limitation to the user’s analysis—for example, by warning against interpreting it as the effect for all men or volunteers, or by asking whether compliers are the population of interest? Merely defining LATE or stating ‘LATE may differ from ATE’ is insufficient."
       required: true
   actionable:
     - id: provide_complete_2sls_code

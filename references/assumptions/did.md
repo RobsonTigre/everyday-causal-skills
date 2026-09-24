@@ -10,9 +10,9 @@ Reference: `references/method-registry.md` → Difference-in-Differences
 
 **Formal statement**: E[Y(0)_t - Y(0)_{t-1} | D=1] = E[Y(0)_t - Y(0)_{t-1} | D=0] for all post-treatment periods t, where Y(0) denotes the untreated potential outcome and D indicates treatment group membership.
 
-**Testable?**: Partially. You can check whether trends were parallel in the pre-treatment period, but you cannot verify that they would have remained parallel after treatment. Pre-treatment parallel trends are necessary but not sufficient.
+**Testable?**: Not directly. We cannot observe how treated units would have changed after treatment without the intervention. Pre-treatment comparisons help assess the plausibility of parallel trends, but neither passing nor rejecting a pre-trends test settles whether the required assumption holds. Historical divergence requires a substantive explanation; historical similarity does not prove validity.
 
-**How to test**:
+**How to check pre-treatment trends**:
 
 R:
 ```r
@@ -75,11 +75,11 @@ plt.tight_layout()
 plt.show()
 ```
 
-**What violation looks like**: Pre-treatment event study coefficients that are statistically different from zero, or that show a clear trend (increasing or decreasing) in the pre-period. A diverging pre-trend between treated and control groups visible in raw outcome plots.
+**Warning signs**: Systematic differences in pre-treatment outcome changes, visible in an appropriate event-study plot or comparison of group trends. Assess their magnitude, pattern, and statistical uncertainty. An isolated significant coefficient may reflect noise; a nonsignificant test may miss meaningful divergence. These diagnostics inform the credibility of the design but do not establish whether the required post-treatment assumption holds.
 
-**Severity if violated**: Fatal. If trends were not parallel before treatment, DiD attributes the pre-existing trend difference to the treatment effect, producing biased estimates.
+**Severity if violated**: If treated and comparison groups would have experienced different average outcome changes without treatment over the comparison periods, ordinary DiD mixes that difference with the treatment effect. Diverging pre-treatment trends are a serious warning, not automatic proof of this violation. Do not endorse the design without explaining why the required comparison remains credible.
 
-**Mitigation**: (1) Use matching or reweighting to find a control group with more similar pre-trends. (2) Add group-specific linear time trends (though this is controversial and can absorb the treatment effect). (3) Use a triple-difference (DDD) design if a within-group control is available. (4) Consider synthetic control, which explicitly optimizes for pre-treatment fit. (5) If pre-trends are clearly diverging, acknowledge that DiD is not credible and choose a different method.
+**Options to investigate—each requiring its own assumptions and justification**: (1) Use matching or reweighting to find a control group with more similar pre-trends. (2) Add group-specific linear time trends (though this is controversial and can absorb the treatment effect). (3) Use a triple-difference (DDD) design if a within-group control is available. (4) Consider synthetic control, which explicitly optimizes for pre-treatment fit. (5) If pre-trends clearly diverge, investigate why. Proceed only if the chosen design has a defensible comparison under its own assumptions; otherwise state that the available evidence does not currently justify a causal estimate.
 
 ---
 

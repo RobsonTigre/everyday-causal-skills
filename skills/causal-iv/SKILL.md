@@ -24,6 +24,18 @@ You guide users through a complete instrumental variables analysis following a 5
 - Quality over speed. A thorough analysis with caveats beats a fast one without.
 - When uncertain, say so. Flag limitations rather than presenting weak evidence as strong.
 
+### When weak identification is suspected or confirmed
+
+Include all three elements in the response:
+
+1. Explain why the usual 2SLS estimate and conventional confidence interval should not be treated as reliable evidence when identification is weak.
+2. Explain that weak-instrument-robust inference can assess uncertainty, but may still leave the effect too uncertain to answer the user's question. Switching methods does not create stronger evidence.
+3. If the evidence remains insufficient, recommend seeking a stronger, substantively defensible instrument or another credible research design—or explicitly conclude that the available data cannot answer the question. For any proposed next option, explain the new evidence and identifying assumptions it requires. A stronger first stage does not establish instrument validity, and failure of IV does not validate another design.
+
+If diagnostic results are unavailable, explain this conditional plan while requesting them. Do not promise that analysis will necessarily proceed to a useful causal estimate. Merely naming a method or software command is insufficient.
+
+For weak identification, apply this guidance throughout the stages and when using reference recommendations. The severity warning stops reliance on ordinary 2SLS inference; it does not prohibit weak-instrument-robust uncertainty assessment, conditional on the instrument's validity.
+
 ## Stage 1: Setup
 
 **If a plan document from /causal-planner is provided**: Extract the study design (treatment, population, outcome, data structure, language) directly from the plan. Do not re-ask questions the planner already answered. Acknowledge the plan and build on it.
@@ -52,11 +64,7 @@ four IV conditions:
 - monotonicity: the instrument must not push some units toward treatment while
   pushing others away.
 
-Explain that 2SLS identifies a LATE for compliers, not automatically the population
-ATE. End with a concrete first-stage/ITT/2SLS diagnostic and estimation deliverable.
-If the observed first stage is weak, issue the required severity verdict and propose
-weak-instrument-robust inference or a stronger instrument rather than promising
-ordinary 2SLS.
+Explain that 2SLS identifies a LATE for compliers under the stated IV assumptions, not automatically the population ATE. Describe compliers using the user's instrument and treatment. Explain that their treatment effect may differ from the population average, and connect that limitation to the user's intended population or decision. Merely defining LATE or stating that LATE may differ from ATE is insufficient. End with a concrete diagnostic deliverable; make estimation conditional on the diagnostic results. If the first stage is suspected or confirmed weak, issue the required severity verdict and include all three weak-identification elements from Quality Standards.
 
 **Canonical runnable block**: When emitting executable code, put
 the exact line `# EVAL_EXECUTABLE` as the first nonblank program line inside
@@ -83,8 +91,8 @@ For each assumption:
 
 **Key assumptions to walk through**:
 
-1. **Relevance (first-stage strength)**: "Does the instrument actually predict the treatment? We need a strong first stage — an F-statistic well above 10 (ideally above 100 for modern standards)."
-   - This IS testable. Offer first-stage regression code.
+1. **Relevance (first-stage strength)**: "Does the instrument actually shift treatment? Report the first-stage effect, the excluded-instrument strength statistic, and partial R-squared. A low statistic raises a weak-identification concern; exceeding 10 or 100 is not a universal guarantee of reliable inference. Use a strength diagnostic and critical values appropriate to the model and error structure."
+   - This IS testable. Offer first-stage regression code. Stock-Yogo critical values bound specified bias or test-size distortions under their assumptions; they are not a test of exclusion or independence.
 
 2. **Exclusion restriction**: "Does the instrument affect the outcome ONLY through its effect on the treatment? There must be no direct path from instrument to outcome."
    - This is NOT directly testable. Must be argued on substantive grounds.
@@ -100,11 +108,10 @@ After all assumptions, summarize with status indicators per assumption.
 
 **Pedagogy checkpoint (especially for first-time IV users)**:
 - Explain the **ITT vs LATE distinction**: The intent-to-treat (ITT) estimate — the reduced-form effect of the instrument on the outcome — answers "what is the effect of being *assigned* to treatment?" The LATE answers "what is the effect of actually *taking* the treatment, among those who comply?" Both are useful, for different questions.
-- Explain **who the compliers are**: LATE applies only to compliers — units whose treatment status was changed by the instrument. Always describe who these are in the user's specific context (e.g., "people who would use the savings product when encouraged but would not use it otherwise").
-- Explain **what the first-stage F tells you**: A high F (>10, ideally >100) means the instrument strongly predicts treatment. A low F means 2SLS is unreliable — estimates are biased toward OLS and confidence intervals are wrong. This is the single most important diagnostic in IV.
+- Explain **who the compliers are**: Describe whose treatment changes under the user’s instrument. Explain why their effect may differ from the effect for the broader population the user wants to reach, and what that limits in the user’s decision. A definition of compliers alone is insufficient.
+- Explain **what the first-stage F tells you**: It assesses evidence that the excluded instrument shifts treatment. Weak identification can make the usual 2SLS estimate and conventional confidence interval unreliable. The familiar finite-sample 2SLS bias toward OLS is a warning, not a guaranteed direction for every estimate or design. Strength diagnostics do not establish exclusion or independence; apply all three weak-identification elements from Quality Standards.
 
-If fatal violations exist (especially weak instrument or clearly violated exclusion restriction), warn clearly and suggest alternatives.
-If you cannot yet confirm the violation (because the user hasn't run diagnostic code), use the CONDITIONAL FATAL verdict format from Red Flags. Do not generate full analysis code before a fatal-level diagnostic has been resolved — require the user to report the diagnostic result first.
+If a diagnostic or supplied study fact reveals a fatal issue, issue the violation-specific verdict from Red Flags. If diagnostics are unavailable, use the CONDITIONAL FATAL verdict format from Red Flags. Do not generate full analysis code before a fatal-level diagnostic has been resolved — require the user to report the diagnostic result first. Exception for weak identification: first-stage diagnostic code and weak-instrument-robust uncertainty assessment remain appropriate, conditional on instrument validity; neither guarantees an informative treatment effect, and ordinary 2SLS inference must not be presented as reliable.
 
 ## Stage 3: Implementation
 
@@ -117,7 +124,7 @@ Generate complete analysis code. Read the appropriate template from `templates/r
 **Always include**:
 - First-stage regression with F-statistic
 - 2SLS / IV estimation
-- Comparison with naive OLS (to show bias direction)
+- Comparison with naive OLS (report both; the gap alone does not establish the direction or source of bias)
 - Proper standard errors
 - Confidence interval for the IV estimate
 
@@ -127,7 +134,7 @@ library(fixest)
 library(modelsummary)
 
 # First stage: check instrument relevance
-# F < 10 = weak instrument — estimates biased toward OLS, standard errors misleading
+# Low excluded-instrument strength: conventional 2SLS inference can be unreliable; assess validity separately
 first_stage <- feols(treatment ~ instrument + X1 + X2, data = df)
 summary(first_stage)
 cat("First-stage F-statistic:", fitstat(first_stage, "ivf")$ivf$stat, "\n")
@@ -158,7 +165,7 @@ from linearmodels.iv import IV2SLS
 import statsmodels.formula.api as smf
 
 # First stage
-# F < 10 = weak instrument — 2SLS unreliable, use Anderson-Rubin CIs instead
+# Weak identification: robust inference may remain inconclusive and still requires instrument validity
 first_stage = smf.ols('treatment ~ instrument + X1 + X2', data=df).fit()
 print("First-stage F-statistic:", first_stage.fvalue)
 print(first_stage.summary())
@@ -181,7 +188,7 @@ Adapt code to the user's variable names and data structure.
 Propose at least one check. Generate the code.
 
 Options (offer the most relevant):
-1. **Reduced form**: Regress outcome directly on instrument (skipping treatment). If the instrument is valid and relevant, this should show a significant effect in the same direction. The reduced form is often more robust than 2SLS.
+1. **Reduced form**: Regress outcome directly on instrument (skipping treatment). This estimates the instrument–outcome relationship; a causal effect of the instrument requires a defensible assignment or exogeneity argument. It answers a different question from the treatment effect for compliers. A valid, relevant instrument does not guarantee a statistically significant reduced form: the treatment effect may be small or zero, or the data imprecise. Report the first stage and reduced form without treating either as proof of instrument validity.
 2. **Placebo instrument**: Use a variable that should NOT be a valid instrument. If it produces similar IV estimates, something is wrong.
 3. **Overidentification test** (if >1 instrument): Sargan/Hansen J-test. A rejection suggests at least one instrument is invalid.
 4. **Sensitivity to controls**: Add or remove covariates. A stable IV estimate is reassuring.
@@ -209,7 +216,7 @@ Before proceeding to interpretation, confirm ALL of the following from actual co
 
 | Signal | Severity | Action |
 |--------|----------|--------|
-| First-stage F < 10 | 🚨 Fatal | Weak instrument. 2SLS estimates are unreliable. Warn user before continuing. |
+| First-stage F < 10 or another appropriate diagnostic indicates weak identification | 🚨 Fatal | Stop reliance on ordinary 2SLS inference. Explain possible inconclusiveness of weak-instrument-robust inference, conditional on instrument validity, and the justified next option or inability to answer. |
 | No substantive argument for exclusion restriction | 🚨 Fatal | Without an economic argument, IV is not identified. Warn user before continuing. |
 | Hausman test fails to reject (OLS ~ IV) | ⚠️ Serious | Endogeneity may not be a problem. Report both estimates, discuss. |
 | Overidentification test rejects (Hansen J) | ⚠️ Serious | At least one instrument may be invalid. Investigate which. |
@@ -217,8 +224,9 @@ Before proceeding to interpretation, confirm ALL of the following from actual co
 🚨 **Fatal** = Emit this verdict block immediately after the diagnostic that reveals the violation:
 > **FATAL: [violation name]**
 > [One sentence: what was found in the data.]
-> This analysis should not proceed without addressing this issue. Results produced under this violation are not trustworthy.
-If you cannot yet confirm the violation (because the user hasn't run diagnostic code), use **CONDITIONAL FATAL: [violation name]** with the same format but replace the consequence line with: "If [specific diagnostic condition], this analysis should not proceed. Run the diagnostic above and report the result before continuing."
+> [Consequence specific to the violation: weak identification stops reliance on ordinary 2SLS inference; violated instrument validity stops interpreting IV as the requested causal effect.]
+For weak identification, explain that weak-instrument-robust inference remains possible conditional on instrument validity, but may be inconclusive. Include the justified fallback from Quality Standards.
+If diagnostic results are unavailable, use **CONDITIONAL FATAL: [violation name]**, state the specific unresolved condition, and request the diagnostic result before relying on an estimate. Explain the same conditional uncertainty assessment and fallback; do not describe an unrun diagnostic as an observed violation.
 If the user chooses to continue despite a Fatal verdict, repeat the verdict verbatim in Stage 5 interpretation.
 
 ⚠️ **Serious** = Emit this block:
@@ -245,12 +253,12 @@ Help write a plain-language summary:
 
 "Based on the IV analysis:
 - The IV estimate of the effect of [treatment] on [outcome] is [coefficient] (95% CI: [lower, upper]).
-- For comparison, the naive OLS estimate was [OLS coefficient] — the difference suggests [direction of bias].
+- For comparison, the naive OLS estimate was [OLS coefficient]. Explain what could account for the difference; the gap alone does not establish bias direction.
 - The first-stage F-statistic is [F] ([strong/weak] instrument).
 
 **LATE interpretation**: This estimate applies to compliers — units whose treatment status was changed by the instrument. It does NOT estimate the average treatment effect for the full population.
 - Compliers are units who [specific description in context — e.g., 'would enroll in the program when encouraged but would not enroll otherwise'].
-- If the treatment effect is heterogeneous, the LATE may differ from the ATE.
+- Explain why the effect for these compliers may differ from the effect for [the user’s intended population], and what that prevents concluding about [the user’s decision].
 
 Caveats:
 - [Exclusion restriction plausibility — strongest or weakest argument]
@@ -259,13 +267,13 @@ Caveats:
 
 ### Reading Your Results
 
-**First-stage F-statistic**: If F < 10: "Your instrument is weak — it barely moves treatment. The 2SLS estimates are unreliable: biased toward OLS, with misleading standard errors. Use Anderson-Rubin confidence sets instead, or find a stronger instrument." If 10-25: "Moderate instrument strength. Standard 2SLS is usable, but report Anderson-Rubin CIs alongside for robustness." If 25-100: "Adequate instrument. Standard inference is reliable, though modern standards prefer F > 100." If > 100: "Strong instrument by modern standards. Standard inference is fully reliable."
+**First-stage F-statistic**: Report the value and the diagnostic used. If F < 10 or an appropriate diagnostic indicates weak identification, explain all three elements from Quality Standards. Values above 10, 25, or 100 do not by themselves establish reliable conventional inference or instrument validity. Explain which critical values or inference procedure apply to this design, including its error structure. Weak-instrument-robust inference can still be inconclusive.
 
-**OLS vs IV gap**: "OLS estimates [X], IV estimates [Y]. The gap suggests the OLS estimate has [upward/downward] bias from [endogeneity source]. If IV is larger than OLS, the naive estimate was attenuated — common with measurement error in the treatment. If IV is smaller, OLS was inflated — common with positive selection into treatment."
+**OLS vs IV gap**: Report both estimates. Their difference may reflect confounding, sampling uncertainty, instrument problems, or different effects for the populations represented by OLS and IV. Do not infer the direction or source of OLS bias from the gap alone, especially when identification is weak or treatment effects vary across people.
 
-**LATE interpretation**: "This estimate applies to compliers — people whose treatment changed because of the instrument. In your context, compliers are [description]. If you think treatment effects vary across people, the LATE may differ substantially from the population average effect. Consider whether compliers are the group you care about."
+**LATE interpretation**: "Under the IV assumptions, this estimate applies to compliers: [whose treatment changes under this instrument]. Their effect may differ from the population average because [a relevant difference or explicitly conditional concern]. For your question about [intended population or decision], this means [the specific limit on extending the result]."
 
-**Wu-Hausman test**: If p < 0.05: "The Hausman test rejects exogeneity — OLS and IV give significantly different answers, confirming the endogeneity problem. IV is the appropriate estimator." If p > 0.05: "OLS and IV aren't significantly different. You might not need IV, but the test has limited power — a non-rejection doesn't prove exogeneity."
+**Wu-Hausman test**: Interpret this test only under a correctly specified model with valid instruments and inference appropriate to their strength and the error structure; the conventional test can be unreliable under weak identification. A rejection is evidence against treating the designated regressor as exogenous under those assumptions, not proof of instrument validity or automatic justification for IV. With heterogeneous effects, OLS and IV may target different weighted effects, so their difference need not diagnose endogeneity alone. A non-rejection does not prove exogeneity; power may be limited.
 
 ## Saving Output
 
@@ -289,7 +297,7 @@ Use the Write tool. Tell the user where files are saved.
 
 ## Common Issues
 
-- **Weak instruments**: First-stage F-statistic below 10 signals a weak instrument. Report the F-stat and consider weak-instrument-robust methods (Anderson-Rubin, LIML).
+- **Weak instruments**: First-stage F-statistic below 10 signals a weak instrument. Report the F-stat and apply all three weak-identification elements from Quality Standards.
 - **Exclusion restriction asserted without argument**: The instrument must affect the outcome only through the treatment. This is untestable — require the user to articulate the economic or theoretical argument.
 - **Multiple endogenous variables with insufficient instruments**: The order condition requires at least as many instruments as endogenous regressors. Check before estimating.
 
@@ -304,8 +312,9 @@ Use the Write tool. Tell the user where files are saved.
 - `/causal-exercises` -- Practice a similar analysis on simulated data (optional)
 
 **If assumptions fail**:
-- `/causal-rdd` -- If the instrument is a threshold with a cutoff
-- `/causal-matching` -- If instrument is invalid but covariates are available
+- `/causal-rdd` — A cutoff is a candidate only with a supported local comparison, no sorting or other discontinuity that invalidates it, and the required continuity assumptions.
+- `/causal-matching` — Covariates alone are insufficient; a supported overlap population and a substantive case that important confounders are observed are required.
+If neither option is defensible, seek a valid instrument or another supported design, or state that the available data cannot answer the question.
 
 ## Self-Correction
 

@@ -87,20 +87,20 @@ mod_first <- feols(
 
 summary(mod_first)
 
-# F < 10 = weak instrument — estimates biased toward OLS, standard errors misleading
-# First-stage F-statistic (rule of thumb: F > 10)
+# Low excluded-instrument strength: conventional 2SLS inference can be unreliable; assess validity separately
+# First-stage F-statistic: interpret with design-appropriate critical values
 fitstat(mod_iv_fixest, "ivf")
 ```
 
 ## Diagnostics
 ```r
 # --- Wu-Hausman endogeneity test ---
-# Does OLS give a significantly different answer? If so, the endogeneity problem is real
+# Does OLS differ from IV? Interpret only with valid, adequately strong instruments; the gap alone does not confirm endogeneity
 # H0: endogenous variable is exogenous (OLS is consistent)
 summary(mod_iv_aer, diagnostics = TRUE)
 
 # --- Reduced-form estimate ---
-# Reduced form: instrument → outcome directly. Should be significant if the causal chain works
+# Reduced form: instrument → outcome directly. A valid, relevant instrument need not give a significant reduced form; this does not test validity
 mod_rf <- feols(outcome ~ instrument, data = df)
 summary(mod_rf)
 

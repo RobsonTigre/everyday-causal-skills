@@ -8,7 +8,7 @@ Reference: `references/method-registry.md` → Instrumental Variables (IV)
 
 **Plain language**: The instrument must actually affect the treatment. If the instrument has little or no influence on whether someone receives the treatment, it's useless — like trying to push a boulder with a feather. A weak instrument leads to unreliable, noisy estimates.
 
-**Formal statement**: Cov(Z, D) != 0, where Z is the instrument and D is the treatment. In practice, the first-stage F-statistic should be large: F > 10 by the Stock-Yogo rule, and ideally F > 100 for reliable inference. With a single endogenous regressor and one instrument, the effective F-statistic equals the standard first-stage F-statistic.
+**Formal statement**: Cov(Z, D) != 0 in the linear first stage, where Z is the instrument and D the treatment; with included exogenous controls, assess relevance after accounting for those controls. Relevance requires a nonzero first-stage relationship; useful conventional inference requires adequate strength. Report the excluded-instrument diagnostic appropriate to the model and error structure. Neither F > 10 nor F > 100 universally establishes reliable inference; do not assume conventional, robust, and effective F-statistics are interchangeable.
 
 **Testable?**: Yes. This is the one IV assumption that is directly testable.
 
@@ -24,8 +24,8 @@ iv_model <- feols(outcome ~ exogenous_controls | endogenous_treatment ~ instrume
 
 # First-stage F-statistic
 fitstat(iv_model, "ivf")
-# Rule of thumb: F > 10 (Stock & Yogo 2005)
-# Better: F > 100 (Lee et al. 2022 recommend much higher thresholds)
+# Match the excluded-instrument statistic and critical values to the error structure
+# A fixed F cutoff does not establish instrument validity or guarantee reliable inference
 
 # Full first-stage results
 summary(iv_model, stage = 1)
@@ -59,11 +59,11 @@ print(first_stage.summary())
 print(f"F-statistic: {first_stage.fvalue:.2f}")
 ```
 
-**What violation looks like**: First-stage F-statistic below 10. Instrument coefficient in the first stage is small and/or insignificant. The IV second-stage confidence interval is extremely wide (a hallmark of weak instruments). In severe cases, the IV estimate is farther from the OLS estimate than theory would predict (weak instrument bias pushes IV toward OLS).
+**What violation looks like**: A small excluded-instrument strength statistic or imprecise first-stage effect raises concern. Diagnose strength with an appropriate statistic and critical values; a narrow conventional second-stage interval does not rule out weak identification. Weak-instrument-robust confidence sets may be very wide or unbounded.
 
-**Severity if violated**: Fatal if F < 10. With a weak instrument: (1) the IV estimate is biased toward the OLS estimate, defeating the purpose of IV, (2) standard confidence intervals have terrible coverage (actual rejection rates far exceed nominal levels), and (3) inference is unreliable. Even with F between 10 and 20, bias can be 10-20% of the OLS bias.
+**Severity if violated**: Fatal for reliance on ordinary 2SLS inference when identification is weak; F < 10 is a warning trigger, not a universal boundary. Conventional intervals can have poor coverage. Finite-sample 2SLS bias can be toward OLS rather than zero, but that is not a guaranteed direction for every design or realized estimate. Weak-instrument-robust inference remains possible conditional on instrument validity and can still be inconclusive.
 
-**Mitigation**: (1) Find a stronger instrument. (2) If you have multiple weak instruments, use the Limited Information Maximum Likelihood (LIML) estimator instead of 2SLS — it is less biased under weak instruments. In `fixest`: use `method = "liml"`. (3) Use Anderson-Rubin confidence sets, which are robust to weak instruments. (4) Report the reduced-form effect of the instrument on the outcome (this is always valid, just rescaled). (5) If the instrument is genuinely weak, IV is not viable — choose a different identification strategy.
+**Mitigation**: Do not rely on the usual 2SLS estimate and conventional interval as reliable evidence under weak identification. Assess uncertainty with a weak-instrument-robust procedure appropriate to the design, conditional on instrument validity; the result may remain inconclusive. LIML can reduce bias in some settings but does not itself make ordinary confidence intervals robust to weak instruments. If the evidence cannot answer the question, seek a stronger, substantively defensible instrument or another supported design, explaining its required evidence and assumptions, or acknowledge that the available data cannot answer it. A reduced-form analysis addresses the instrument’s effect, not the treatment effect; its causal interpretation needs a defensible assignment or exogeneity argument.
 
 ---
 
@@ -121,7 +121,7 @@ print(rf.summary())
 
 **Severity if violated**: Fatal. If the exclusion restriction is violated, the IV estimate is inconsistent — it converges to a wrong value even with infinite data. There is no statistical fix; the instrument is simply invalid.
 
-**Mitigation**: None — choose a different instrument or a different method. (1) Argue the exclusion restriction carefully by listing all possible channels from Z to Y and explaining why only the D channel is operative. (2) Use a different instrument. (3) Conduct sensitivity analysis: Conley, Hansen, and Rossi (2012) propose methods to bound the IV estimate when the exclusion restriction is "approximately" satisfied (Z has a small direct effect on Y). In R: `ivmodel::AR.test()` for Anderson-Rubin bounds. (4) If no valid instrument exists, IV is not the right method — consider DiD, RDD, or matching if applicable.
+**Mitigation**: A weak-instrument-robust test does not repair an invalid instrument. Explain the possible non-treatment channels from Z to Y and assess whether a different instrument or design has a defensible comparison. Sensitivity analysis can examine explicitly bounded violations of exclusion; its conclusions depend on those additional bounds and assumptions. `ivmodel::AR.test()` is not an exclusion-violation remedy; the package documents separate sensitivity functionality for possibly invalid instruments. If no supported alternative exists, state that the available data cannot identify the requested treatment effect.
 
 ---
 

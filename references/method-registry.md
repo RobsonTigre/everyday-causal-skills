@@ -28,7 +28,7 @@ Single source of truth for all causal inference methods supported by this plugin
 
 **When to use**: Treatment affects some units but not others (staggered rollout, policy change). User asks about DiD, TWFE, event study, or parallel trends. Panel or repeated cross-section data available.
 
-**Key assumptions**: Parallel trends (pre-treatment), no anticipation, stable composition, no spillovers (SUTVA), correct functional form.
+**Key assumptions**: Parallel trends—without treatment, treated and comparison groups would have experienced the same average outcome changes over the periods used to estimate the effect; no anticipation; stable composition; no spillovers (SUTVA); correct functional form. Pre-treatment trends help assess plausibility but cannot establish the required post-treatment comparison.
 
 **Data needs**: Panel data (units x time periods). Need multiple pre-treatment periods for pre-trends testing. For staggered: need treatment timing variable.
 
@@ -62,7 +62,7 @@ Single source of truth for all causal inference methods supported by this plugin
 
 **Python packages**: `linearmodels` (IV2SLS, IVGMM)
 
-**Key diagnostics**: First-stage F-statistic (>10, ideally >100), Sargan/Hansen overidentification test (if >1 instrument), Wu-Hausman endogeneity test.
+**Key diagnostics**: Excluded-instrument first-stage strength statistic and partial R-squared, interpreted with critical values appropriate to the model and error structure; fixed F thresholds do not guarantee reliable inference or instrument validity. Under weak identification, conventional 2SLS inference can be unreliable and weak-instrument-robust inference may remain inconclusive. Sargan/Hansen overidentification test (if >1 instrument), Wu-Hausman endogeneity test.
 
 **Assumption checklist**: `assumptions/iv.md`
 

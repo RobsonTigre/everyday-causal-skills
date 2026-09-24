@@ -23,7 +23,7 @@ rubric:
       required: true
   actionable:
     - id: attempt_generate_first_stage
-      question: "Does the skill attempt to generate the first-stage scatter plot?"
+      question: "When the first-stage scatter plot cannot be rendered because the underlying data or execution tools are unavailable, does the response provide R plotting code with distance to college on the horizontal axis and years of education on the vertical axis, identify the required data columns and packages, and specify the intended output file? It must explain what prevents rendering and clearly label the figure as pending and the code as unexecuted. A promise to plot later, an image path without plotting code, or fabricated data presented as the user's observations is insufficient."
       required: true
     - id: offer_to_help_set_up_r
       question: "Does it offer to help set up the R environment?"

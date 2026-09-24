@@ -106,7 +106,7 @@ def test_planner_first_turn_is_one_question_and_actionable():
         "name the provisional downstream `/causal-*` skill",
         "conditional primary recommendation",
         "hardest identifying assumption",
-        "single discriminating data check",
+        "one focused question or data check addressing the most important unresolved design issue",
     ):
         assert phrase in first_deliverable
 
