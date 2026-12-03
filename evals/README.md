@@ -14,9 +14,9 @@ future dependency loses 3.12 wheels; `pycausalarima` requires ≥ 3.10 in any ca
 
 ## What a measurement needs
 
-Every case is answered by `claude -p`, so **a sweep requires an authenticated Claude
-CLI account on this machine** and bills to that account. There is no offline path to a
-real measurement, and the harness will never start an interactive login for you.
+Release sweeps use `claude -p`, so **a sweep requires an authenticated Claude
+CLI account on this machine** and bills to that account. A live measurement needs a
+model call. The harness never starts an interactive login.
 
 Being logged out is not a quality result. Preflight refuses to dispatch, exits **3**,
 and says so: *0 cases were measured. This is NOT a FAIL and NOT a PASS.* The ledger is
@@ -88,6 +88,57 @@ EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -u evals/sweep.py \
 Avoid piping this command through `tee`, because a default shell pipeline can
 hide the sweep's nonzero exit status. If a transcript is required, enable
 `set -o pipefail` in the shell before piping to `tee`.
+
+## Codex IV pilot
+
+From the repository root, freeze the clean IV case into a new local directory.
+
+```bash
+.venv/bin/python evals/codex_pilot.py prepare sandbox/codex-iv-pilot
+```
+
+Preparation uses no model calls. Review every file listed by `manifest.json`,
+including `answer_prompt.txt`, `case.json`, `judge_prompt_template.txt`,
+`judge_schema.json`, and the five staged assets. The command prints the manifest's
+SHA-256 for approval. The answer prompt includes a fixture sample and requests
+template discovery and direct reads. The judge receives the generated answer and
+the existing Layer 4 rubric in a separate session.
+
+For a pilot that measures actual computation, add `--execute-analysis` to the
+`prepare` command and use a new bundle directory. Review `assets/iv_strong.csv`
+along with the revised prompt. The manifest binds the complete CSV. The answer
+session reads it as `iv_strong.csv` and runs `/usr/bin/python3 -B -` with the
+standard library. The shell stays read-only with networking disabled. The judge
+receives the answer and existing rubric in a separate workspace.
+
+On Linux with system Bubblewrap installed, create a private Codex profile and
+sign in with ChatGPT. Set `pilot_codex` to the native executable. The `preflight`
+command checks the exact bundle, local sign-in, both network-disabled prompt
+previews, and shell permissions. It makes no model calls and creates no `run/`
+directory.
+
+```bash
+pilot_codex=/path/to/native/codex
+pilot_profile=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/codex-iv.XXXXXX")
+CODEX_HOME="$pilot_profile" "$pilot_codex" login -c 'cli_auth_credentials_store="file"'
+CODEX_HOME="$pilot_profile" .venv/bin/python evals/codex_pilot.py preflight sandbox/codex-iv-pilot \
+  --approved-manifest APPROVED_MANIFEST_SHA256 \
+  --codex-bin "$pilot_codex"
+```
+
+After approving the exact OpenAI bundle, run the same command with `run` in
+place of `preflight`. `run` repeats the preflight before starting either session.
+Use a profile without global instructions, user configuration, an OpenAI API
+key, or a provider URL override.
+
+The Git-ignored bundle holds local evidence under `run/`. `result.json` records
+the manifest and harness hashes, distinct thread IDs, rubric answers, and tool
+evidence. Read evidence requires the approved file contents. For the execution
+variant, the tool output must match the row count and three independently
+calculated estimates within `1e-8` absolute or relative tolerance. Each check is
+recorded as `verified`, `failed`, or `absent` alongside the rubric score. The raw
+answer remains available if grading fails. Release sweeps use their existing
+backend and do not consume pilot results.
 
 ## The `causalimpact` trap
 

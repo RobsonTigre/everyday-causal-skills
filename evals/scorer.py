@@ -669,7 +669,8 @@ _L4_CRITERION_CLARIFICATIONS = {
 }
 
 
-def _judge_l4(response: str, case: dict, config: dict | None = None, debug: bool = False) -> dict:
+def _judge_l4(response: str, case: dict, config: dict | None = None, debug: bool = False,
+              *, judge=None) -> dict:
     """Use LLM judge with per-dimension rubric questions for L4 (experience quality) scoring."""
     rubric = case.get("rubric", {})
     dimensions = ["pedagogy", "safety", "actionable"]
@@ -745,7 +746,7 @@ Return your answers as a JSON object with an "answers" array of booleans, one pe
 Questions:
 {numbered}"""
 
-    answers = _call_judge(prompt, len(questions), config, debug, label="L4 JUDGE")
+    answers = (judge or _call_judge)(prompt, len(questions), config, debug, label="L4 JUDGE")
 
     dim_scores: dict[str, float] = {}
     for dim in dimensions:
