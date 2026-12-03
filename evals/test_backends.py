@@ -229,12 +229,15 @@ def test_preflight_failure_is_zero_measurements_and_writes_no_verdict():
     real_dep, real_exec = sweep._declared_dependency_versions, sweep._executor_versions
     real_which = shutil.which
     with tempfile.TemporaryDirectory() as d:
+        config_path = Path(d) / "config.yaml"
+        config_path.write_text("backend: cli\n")
         try:
             sweep.REPO_ROOT = Path(d)
             sweep._declared_dependency_versions = lambda: {}
             sweep._executor_versions = lambda: {}
             shutil.which = lambda name, *a, **k: None   # no `claude` on PATH
-            sys.argv = ["sweep.py", "--runs", "1", "--cases", "ab_test_large_sample"]
+            sys.argv = ["sweep.py", "--runs", "1", "--cases", "ab_test_large_sample",
+                        "--config", str(config_path)]
             buf = StringIO()
             with _no_case_validation():
                 with redirect_stdout(buf):

@@ -48,14 +48,26 @@ recipes and everything the shipped templates import. It is anchored on the book'
 `requirements.txt` (`Desktop/everyday-ci/requirements.txt`), because the templates
 ship code the book runs and the two must not drift.
 
-## Running
+## Offline baseline
+
+Run from the repository root with the interpreter set up above. The R execution
+tests also need `Rscript` and the R packages declared by the cases they run,
+including `CausalArima`, `CausalImpact`, and `zoo` for the time-series cases.
 
 ```bash
-.venv/bin/python -m pytest evals              # offline harness tests
+EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -m pytest -q -p no:cacheprovider \
+  --tb=line evals --ignore=evals/results
 .venv/bin/python evals/validate_cases.py      # case schema
 .venv/bin/python evals/parity/run_parity.py --all
 .venv/bin/python evals/repo_doctor.py         # repository governance audit
 ```
+
+Compare test IDs and failure causes before and after a change using the same
+checkout setup. Keep any missing-dependency failures visible in the comparison.
+The workspace tests check that a local child process receives the expected files.
+Actual model discovery and reads require tool events from a live diagnostic.
+
+## Measuring cases
 
 Point the harness at this interpreter with `EVAL_PYTHON`, which `scorer.py` already
 honours:

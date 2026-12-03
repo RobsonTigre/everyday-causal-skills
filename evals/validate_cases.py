@@ -376,6 +376,40 @@ def _check_must_include(expected: dict, errors: list[str]) -> None:
             seen[canonical] = i
 
 
+def validate_l5_steps(steps: object) -> list[str]:
+    if not isinstance(steps, list) or not steps:
+        return ["L5 needs a top-level steps list"]
+    if len(steps) < 2:
+        return [f"L5 needs at least 2 steps, found {len(steps)}"]
+
+    errors = []
+    earlier_steps = []
+    for number, step in enumerate(steps, start=1):
+        if not isinstance(step, dict):
+            errors.append(f"step {number} is not a mapping")
+        else:
+            for field in ("skill", "scenario"):
+                value = step.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    errors.append(f"step {number} missing {field} or {field} is not a non-empty string")
+                elif field == "skill" and not Path(f"skills/{value}/SKILL.md").is_file():
+                    errors.append(f"step {number} skill not found: {value}")
+            input_from = step.get("input_from")
+            if input_from is not None and input_from not in earlier_steps:
+                errors.append(f"step {number} input_from must name an earlier step, got {input_from!r}")
+            references = step.get("references", [])
+            if not isinstance(references, list):
+                errors.append(f"step {number} references must be a list")
+            else:
+                for reference in references:
+                    if not isinstance(reference, str) or not reference.strip():
+                        errors.append(f"step {number} references entries must be non-empty strings")
+                    elif not Path(reference).is_file():
+                        errors.append(f"step {number} reference not found: {reference}")
+        earlier_steps.append(f"step_{number}")
+    return errors
+
+
 def validate_case(path: Path) -> list[str]:
     """Return a list of problems with one case file (empty means valid)."""
     errors: list[str] = []
@@ -475,22 +509,7 @@ def validate_case(path: Path) -> list[str]:
                     errors.append(f"L4 rubric has unknown dimension {key!r}")
 
     elif layer == 5:
-        # run_case_l5_* indexes case["steps"][0] and [1]; score_l5 reads a
-        # top-level rubric list. Anything else KeyErrors on every run.
-        steps = case.get("steps")
-        if not _is_nonempty_list(steps):
-            errors.append("L5 needs a top-level steps list (the runner indexes case['steps'])")
-        elif len(steps) < 2:
-            errors.append(f"L5 needs at least 2 steps, found {len(steps)}")
-        else:
-            for i, step in enumerate(steps[:2], start=1):
-                if not isinstance(step, dict):
-                    errors.append(f"step {i} is not a mapping")
-                    continue
-                if not step.get("skill"):
-                    errors.append(f"step {i} missing skill")
-                if not step.get("scenario"):
-                    errors.append(f"step {i} missing scenario")
+        errors.extend(validate_l5_steps(case.get("steps")))
         if isinstance(expected.get("rubric"), list):
             errors.append("L5 rubric must be top-level, not under expected")
         if not _is_nonempty_list(case.get("rubric")):

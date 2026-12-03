@@ -7,7 +7,9 @@ import os
 import re
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner  # noqa: E402
@@ -132,6 +134,122 @@ def test_skill_timeout_is_terminal_not_retried():
     assert out[0]["invalid"] == "skill_timeout", out
 
 
+def _run_workflow(case, replies, judge_error=None):
+    calls = []
+    responses = iter(replies)
+
+    def fake_skill(args, *, timeout, cwd):
+        calls.append((args, Path(args[4]).read_text(), timeout, cwd))
+        reply = next(responses)
+        if isinstance(reply, Exception):
+            raise reply
+        return _ok(reply)
+
+    with patch.object(runner, "run_subprocess_grouped", fake_skill), \
+            patch("scorer._call_judge", return_value=[True] * len(case["rubric"]),
+                  side_effect=judge_error) as judge:
+        [run] = runner.run_case_l5_cli(case, _SKILL_CFG, 1)
+    return run, calls, judge
+
+
+def test_two_step_workflows_keep_their_prompts_and_result_shape():
+    cases = [runner.load_case(str(path)) for path in Path("evals/cases/layer5").glob("*.yaml")]
+    two_steps = [case for case in cases if len(case["steps"]) == 2]
+    assert two_steps
+    for case in two_steps:
+        run, calls, judge = _run_workflow(case, ["analysis", "handoff"])
+        assert len(calls) == 2, case["name"]
+        prompts = [case["steps"][0]["scenario"], f"analysis\n\n{case['steps'][1]['scenario']}".strip()]
+        for step, (args, system_prompt, _, cwd), message in zip(case["steps"], calls, prompts):
+            assert cwd is None
+            assert args[:4] == ["claude", "-p", message, "--system-prompt-file"]
+            assert args[5:] == [
+                "--model", "sonnet", "--output-format", "json", "--tools", "Read,Glob,Grep",
+                "--dangerously-skip-permissions", "--no-session-persistence", "--setting-sources", "local",
+            ]
+            skill = runner.load_skill(step["skill"])
+            refs = runner.load_references(step.get("references", case.get("references", [])))
+            assert system_prompt == (f"{skill}\n\n{refs}" if refs else skill)
+            assert not Path(args[4]).exists()
+        judge.assert_called_once()
+        assert "Read both responses carefully" in judge.call_args.args[0]
+        assert "<step1_response>\nanalysis\n</step1_response>" in judge.call_args.args[0]
+        assert "<step2_response>\nhandoff\n</step2_response>" in judge.call_args.args[0]
+        assert run == {
+            "run": 1, "step1_response": "analysis", "step2_response": "handoff",
+            "response": "--- Step 1 ---\nanalysis\n\n--- Step 2 ---\nhandoff",
+            "tokens": {"input": 2, "output": 4},
+            "scores": {"handoff_quality": 1.0, "questions_passed": len(case["rubric"]),
+                       "questions_total": len(case["rubric"])},
+        }
+
+
+def test_three_step_report_workflow_runs_and_grades_the_full_chain():
+    case = runner.load_case("evals/cases/layer5/workflow_auditor_to_report.yaml")
+    run, calls, judge = _run_workflow(case, ["DID estimate is 12", "Audit flags selection", "Hybrid report"])
+
+    assert len(calls) == 3
+    first, second, third = calls
+    assert first[3] and first[3] == second[3] == third[3]
+    assert Path(first[3]) != Path.cwd()
+    assert not Path(first[3]).exists()
+    assert all(not Path(call[0][4]).exists() for call in calls)
+    assert "DID estimate is 12" in second[0][2]
+    report_prompt = third[0][2]
+    assert "causal-did" in report_prompt and "DID estimate is 12" in report_prompt
+    assert "causal-auditor" in report_prompt and "Audit flags selection" in report_prompt
+    assert case["steps"][2]["scenario"].strip() in report_prompt
+
+    judge.assert_called_once()
+    judge_prompt, questions, *_ = judge.call_args.args
+    assert "<step1_response>\nDID estimate is 12\n</step1_response>" in judge_prompt
+    assert "<step2_response>\nAudit flags selection\n</step2_response>" in judge_prompt
+    assert "<step3_response>\nHybrid report\n</step3_response>" in judge_prompt
+    assert questions == len(case["rubric"])
+    assert all(question in judge_prompt for question in case["rubric"])
+    assert run["step3_response"] == "Hybrid report"
+    assert run["tokens"] == {"input": 3, "output": 6}
+    assert run["scores"]["handoff_quality"] == 1.0
+
+
+def test_three_step_report_workflow_keeps_outputs_on_failure():
+    case = runner.load_case("evals/cases/layer5/workflow_auditor_to_report.yaml")
+    for reply, judge_error, expected_reason, final_output, tokens in (
+        (runner.subprocess.TimeoutExpired("claude", 450), None, "skill_timeout", "",
+         {"input": 2, "output": 4}),
+        ("Hybrid report", runner.JudgeError("no reply"), "judge_error", "Hybrid report",
+         {"input": 3, "output": 6}),
+    ):
+        run, calls, judge = _run_workflow(case, ["DID estimate is 12", "Audit flags selection", reply], judge_error)
+        assert len(calls) == 3
+        assert run["invalid"] == expected_reason
+        assert run["scores"] == {}
+        assert run["step1_response"] == "DID estimate is 12"
+        assert run["step2_response"] == "Audit flags selection"
+        assert run["step3_response"] == final_output
+        assert run["tokens"] == tokens
+        assert judge.call_count == int(judge_error is not None)
+        assert not Path(calls[0][3]).exists()
+        assert all(not Path(call[0][4]).exists() for call in calls)
+
+
+def test_three_step_report_workflow_rejects_invalid_step_before_any_call():
+    for field, value, expected in (
+        ("input_from", "step_3", "step 3 input_from"),
+        ("skill", "causal-report-typo", "step 3 skill not found"),
+        ("references", 1, "step 3 references must be a list"),
+        ("references", [1], "step 3 references entries must be non-empty strings"),
+        ("references", ["references/missing-test-reference.md"], "step 3 reference not found"),
+    ):
+        case = runner.load_case("evals/cases/layer5/workflow_auditor_to_report.yaml")
+        case["steps"][2][field] = value
+        run, calls, judge = _run_workflow(case, ["analysis", "audit", "report"])
+        assert not calls, (field, value, len(calls))
+        judge.assert_not_called()
+        assert run["invalid"] == "run_error"
+        assert expected in run["error"]
+
+
 # --- D5: artifact fixture provisioning ---
 
 def test_link_plugin_dirs_makes_templates_and_references_readable():
@@ -154,6 +272,69 @@ def test_link_plugin_dirs_does_not_expose_evals_or_docs():
         runner._link_plugin_dirs(workdir)
         assert not (Path(workdir) / "evals").exists()
         assert not (Path(workdir) / "docs").exists()
+
+
+_IV_ASSETS = ("templates/r/iv.md", "templates/python/iv.md", "references/preflight.md")
+_READ_IV_ASSETS = """
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+assert not Path("evals").exists()
+assert not Path("docs").exists()
+digests = {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in sys.argv[1:]}
+print(json.dumps({"result": json.dumps(digests), "usage": {"input_tokens": 1, "output_tokens": 2}}))
+"""
+
+
+def test_run_case_cli_child_reads_the_iv_assets_from_its_workspace():
+    expected = {name: sha256(Path(name).read_bytes()).hexdigest() for name in _IV_ASSETS}
+    execute = runner.run_subprocess_grouped
+    workdirs = []
+
+    def fake_cli(args, *, timeout, cwd):
+        assert args[:4] == ["claude", "-p", "hi", "--system-prompt-file"]
+        assert args[5:] == [
+            "--model", "sonnet", "--output-format", "json", "--tools", "Read,Glob,Grep",
+            "--dangerously-skip-permissions", "--no-session-persistence", "--setting-sources", "local",
+        ]
+        workdirs.append(Path(cwd))
+        return execute([sys.executable, "-c", _READ_IV_ASSETS, *_IV_ASSETS], timeout=timeout, cwd=cwd)
+
+    with patch.object(runner, "run_subprocess_grouped", fake_cli):
+        [result] = runner.run_case_cli(dict(_L3_CASE, skill="causal-iv"), _SKILL_CFG, 1)
+
+    assert "invalid" not in result, result
+    assert json.loads(result["response"]) == expected
+    assert result["tokens"] == {"input": 1, "output": 2}
+    [workdir] = workdirs
+    assert not workdir.exists()
+
+
+def test_case_workspace_stages_frozen_assets_and_cleans_up_on_failure():
+    expected = {name: f"frozen: {name}\n".encode() for name in _IV_ASSETS}
+    failure = RuntimeError("probe failed")
+    with tempfile.TemporaryDirectory() as root:
+        asset_root = Path(root)
+        for name, content in expected.items():
+            asset = asset_root / name
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_bytes(content)
+
+        try:
+            with runner.case_workspace({}, asset_root=asset_root) as workspace:
+                workdir = Path(workspace)
+                for name, content in expected.items():
+                    assert (workdir / name).read_bytes() == content
+                raise failure
+        except RuntimeError as error:
+            assert error is failure
+        else:
+            raise AssertionError("the workspace suppressed the probe failure")
+
+        assert not workdir.exists()
+        assert all((asset_root / name).read_bytes() == content for name, content in expected.items())
 
 
 def test_provision_artifact_fixture_copies_tree_into_sandbox():

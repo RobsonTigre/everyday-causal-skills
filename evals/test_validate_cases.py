@@ -132,6 +132,21 @@ def test_name_must_match_filename():
         assert any("does not match filename" in e for e in errs), errs
 
 
+def test_l5_all_declared_steps_and_handoffs_are_validated():
+    with tempfile.TemporaryDirectory() as t:
+        for third_step, expected in (
+            ("  - an invalid step", "step 3 is not a mapping"),
+            ("  - skill: causal-report\n    input_from: step_2", "step 3 missing scenario"),
+            ("  - skill: causal-report\n    scenario: finish\n    input_from: step_3", "step 3 input_from"),
+            ("  - skill: causal-report-typo\n    scenario: finish", "step 3 skill not found"),
+            ("  - skill: causal-report\n    scenario: finish\n    references: 1", "step 3 references"),
+        ):
+            case = L5_GOOD.replace("rubric:\n", f"{third_step}\nrubric:\n")
+            path = _write(t, "layer5", "good_l5.yaml", case)
+            errors = validate_case(path)
+            assert any(expected in error for error in errors), errors
+
+
 def test_layer_must_match_directory():
     with tempfile.TemporaryDirectory() as t:
         p = _write(t, "layer3", "good_l4.yaml", L4_GOOD)

@@ -788,12 +788,9 @@ Questions:
 
 
 def score_l5(step1_response: str, step2_response: str, case: dict,
-             config: dict | None = None, debug: bool = False) -> dict:
-    """Score workflow handoff quality between two skill steps (L5).
-
-    Unlike other scorers, this is not dispatched by score_response since it
-    takes two responses (one per skill step).
-    """
+             config: dict | None = None, debug: bool = False, *,
+             additional_responses: list[str] | None = None) -> dict:
+    """Score the responses from a workflow handoff (L5)."""
     rubric_questions = case.get("rubric", [])
     if not rubric_questions:
         return {"handoff_quality": 0.0, "questions_passed": 0, "questions_total": 0,
@@ -802,19 +799,30 @@ def score_l5(step1_response: str, step2_response: str, case: dict,
     steps = case.get("steps", [{}, {}])
     skill1 = steps[0].get("skill", "step-1 skill")
     skill2 = steps[1].get("skill", "step-2 skill")
+    skills = [skill1, skill2, *(step["skill"] for step in steps[2:])]
+    responses = [step1_response, step2_response, *(additional_responses or [])]
+    if len(responses) != len(skills):
+        raise ValueError("L5 scoring requires one response per workflow step")
+
+    instructions = (
+        f"You are evaluating the handoff quality between two causal inference skills in a workflow. "
+        f"The first skill ({skill1}) produced a response, and the second skill ({skill2}) consumed it "
+        "and produced its own response. Read both responses carefully, then answer each question."
+    )
+    if additional_responses:
+        instructions = (
+            "You are evaluating a workflow of causal inference skills. The responses are in execution order. "
+            "Use all responses to assess the workflow and its final output, then answer each question."
+        )
+
+    response_blocks = "\n\n".join(
+        f"<step{i}_skill>{skill}</step{i}_skill>\n<step{i}_response>\n{response}\n</step{i}_response>"
+        for i, (skill, response) in enumerate(zip(skills, responses), start=1))
 
     numbered = "\n".join(f"{i+1}. {q}" for i, q in enumerate(rubric_questions))
-    prompt = f"""You are evaluating the handoff quality between two causal inference skills in a workflow. The first skill ({skill1}) produced a response, and the second skill ({skill2}) consumed it and produced its own response. Read both responses carefully, then answer each question.
+    prompt = f"""{instructions}
 
-<step1_skill>{skill1}</step1_skill>
-<step1_response>
-{step1_response}
-</step1_response>
-
-<step2_skill>{skill2}</step2_skill>
-<step2_response>
-{step2_response}
-</step2_response>
+{response_blocks}
 
 Think step by step about each question. For each question, answer true (YES) or false (NO).
 

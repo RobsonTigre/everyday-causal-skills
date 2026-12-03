@@ -23,7 +23,10 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -363,7 +366,7 @@ def run_case_l0(case: dict, config: dict, runs: int, debug: bool = False) -> lis
 _SANDBOX_LINK_DIRS = ("templates", "references")
 
 
-def _link_plugin_dirs(workdir: str) -> None:
+def _link_plugin_dirs(workdir: str, asset_root: Path = Path(".")) -> None:
     """Every method skill's SKILL.md instructs the model to Read live, relative-path
     files under `templates/` ("Generate complete analysis code. Read the appropriate
     template from templates/r/X.md...") and `references/` (assumption checklists,
@@ -380,7 +383,7 @@ def _link_plugin_dirs(workdir: str) -> None:
     gitignored docs/) and `evals/` (would let a case Glob its own answer key).
     """
     for name in _SANDBOX_LINK_DIRS:
-        src = Path(name).resolve()
+        src = (asset_root / name).resolve()
         if src.is_dir():
             os.symlink(src, Path(workdir) / name)
 
@@ -423,10 +426,17 @@ def _provision_artifact_fixture(case: dict, workdir: str) -> None:
     shutil.copytree(source, dest)
 
 
+@contextmanager
+def case_workspace(case: dict, *, asset_root: Path = Path(".")) -> Iterator[str]:
+    """Stage a case's tool-readable assets from the checkout or a frozen snapshot."""
+    with tempfile.TemporaryDirectory(prefix="eval-case-") as workdir:
+        _link_plugin_dirs(workdir, asset_root)
+        _provision_artifact_fixture(case, workdir)
+        yield workdir
+
+
 def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
     """Run eval case via `claude -p` — bills to Claude Code subscription."""
-    import tempfile
-
     skill_content = load_skill(case["skill"])
     refs = case.get("references", [])
     ref_content = load_references(refs)
@@ -448,9 +458,7 @@ def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> li
     for i in range(runs):
         text = ""
         try:
-            with tempfile.TemporaryDirectory(prefix="eval-case-") as workdir:
-                _link_plugin_dirs(workdir)
-                _provision_artifact_fixture(case, workdir)
+            with case_workspace(case) as workdir:
                 text, usage = invoke_skill_cli(
                     [
                         "claude", "-p", case["user_message"],
@@ -486,17 +494,72 @@ def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> li
     return results
 
 
-def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
-    """Run L5 (workflow handoff) eval via `claude -p` — two sequential skill steps.
+def _invoke_l5_step(case: dict, step: dict, message: str, config: dict, model: str,
+                    number: int, cwd: str | None = None) -> tuple[str, dict]:
+    skill = load_skill(step["skill"])
+    references = load_references(step.get("references", case.get("references", [])))
+    system = f"{skill}\n\n{references}" if references else skill
 
-    KNOWN GAP, found while auditing the backend dependency and deliberately NOT fixed
-    here: unlike run_case_cli, this passes no `cwd` and calls neither
-    `_link_plugin_dirs` nor `_provision_artifact_fixture`, so both steps run in the
-    repo root with Read/Glob/Grep — where `evals/` (the answer keys) is reachable.
-    Narrowing it would change what L5 measures, which is a measurement-contract
-    decision, not part of naming an existing credential dependency.
-    """
-    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as system_file:
+        system_file.write(system)
+    try:
+        return invoke_skill_cli(
+            [
+                "claude", "-p", message,
+                "--system-prompt-file", system_file.name,
+                "--model", model,
+                "--output-format", "json",
+                "--tools", "Read,Glob,Grep",
+                "--dangerously-skip-permissions",
+                "--no-session-persistence",
+                "--setting-sources", "local",
+            ],
+            config, label=f"{case['name']} step {number}", cwd=cwd)
+    finally:
+        os.unlink(system_file.name)
+
+
+def _run_l5_chain(case: dict, config: dict, model: str, index: int, debug: bool) -> dict:
+    steps = case["steps"]
+    outputs: list[str] = []
+    handoffs: dict[str, str] = {}
+    tokens = {"input": 0, "output": 0}
+    failure = None
+    try:
+        with case_workspace(case) as workdir:
+            for number, step in enumerate(steps, start=1):
+                input_from = step.get("input_from")
+                upstream = handoffs[input_from] if input_from is not None else ""
+                scenario = step["scenario"]
+                message = f"{upstream}\n\n{scenario}" if upstream else scenario
+                text, usage = _invoke_l5_step(case, step, message, config, model, number, workdir)
+                outputs.append(text)
+                tokens["input"] += usage.get("input_tokens", 0)
+                tokens["output"] += usage.get("output_tokens", 0)
+                handoff = f"--- Step {number} ({step['skill']}) ---\n{text}"
+                handoffs[f"step_{number}"] = f"{upstream}\n\n{handoff}" if upstream else handoff
+
+        first, second, *remaining = outputs
+        scores = score_l5(first, second, case, config, debug=debug, additional_responses=remaining)
+    except (SkillError, JudgeError) as error:
+        failure = (error.reason, str(error))
+    except Exception as error:  # noqa: BLE001 - record unexpected case failures for requeue
+        failure = ("run_error", str(error))
+
+    record = {
+        f"step{number}_response": outputs[number - 1] if number <= len(outputs) else ""
+        for number in range(1, len(steps) + 1)
+    }
+    record["response"] = "\n\n".join(
+        f"--- Step {number} ---\n{text}" for number, text in enumerate(outputs, start=1))
+    record["tokens"] = tokens
+    if failure:
+        return _invalid_run(index, *failure, **record)
+    return {"run": index + 1, **record, "scores": scores}
+
+
+def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
+    """Run a declared L5 skill workflow via `claude -p`."""
 
     steps = case["steps"]
     model_map = {
@@ -506,66 +569,29 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
     }
     model = model_map.get(config.get("model", ""), config.get("model", "sonnet"))
 
+    if len(steps) > 2:
+        from validate_cases import validate_l5_steps
+
+        errors = validate_l5_steps(steps)
+        if errors:
+            return [_invalid_run(i, "run_error", "\n".join(errors)) for i in range(runs)]
+        return [_run_l5_chain(case, config, model, i, debug) for i in range(runs)]
+
+    # Keep the historical two-step workspace (the checkout cwd) for comparable runs.
     results = []
     for i in range(runs):
         try:
-            # --- Step 1 ---
             step1 = steps[0]
-            skill1 = load_skill(step1["skill"])
-            refs1 = step1.get("references", case.get("references", []))
-            ref1_content = load_references(refs1)
-            system1 = f"{skill1}\n\n{ref1_content}" if ref1_content else skill1
-
-            sys_file1 = tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False)
-            sys_file1.write(system1)
-            sys_file1.close()
-
-            try:
-                step1_text, usage1 = invoke_skill_cli(
-                    [
-                        "claude", "-p", step1["scenario"],
-                        "--system-prompt-file", sys_file1.name,
-                        "--model", model,
-                        "--output-format", "json",
-                        "--tools", "Read,Glob,Grep",
-                        "--dangerously-skip-permissions",
-                        "--no-session-persistence",
-                        "--setting-sources", "local",
-                    ],
-                    config, label=f"{case['name']} step 1")
-            finally:
-                os.unlink(sys_file1.name)
-
-            # --- Step 2 ---
+            step1_text, usage1 = _invoke_l5_step(case, step1, step1["scenario"], config, model, 1)
             step2 = steps[1]
-            skill2 = load_skill(step2["skill"])
-            refs2 = step2.get("references", case.get("references", []))
-            ref2_content = load_references(refs2)
-            system2 = f"{skill2}\n\n{ref2_content}" if ref2_content else skill2
-
             step2_scenario = step2.get("scenario", "")
             if step2.get("input_from") == "step_1":
                 step2_message = f"{step1_text}\n\n{step2_scenario}".strip()
             else:
                 step2_message = step2_scenario
 
-            sys_file2 = tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False)
-            sys_file2.write(system2)
-            sys_file2.close()
-
             try:
-                step2_text, usage2 = invoke_skill_cli(
-                    [
-                        "claude", "-p", step2_message,
-                        "--system-prompt-file", sys_file2.name,
-                        "--model", model,
-                        "--output-format", "json",
-                        "--tools", "Read,Glob,Grep",
-                        "--dangerously-skip-permissions",
-                        "--no-session-persistence",
-                        "--setting-sources", "local",
-                    ],
-                    config, label=f"{case['name']} step 2")
+                step2_text, usage2 = _invoke_l5_step(case, step2, step2_message, config, model, 2)
             except SkillError as e:
                 # Step 1's real response is worth keeping for triage.
                 results.append(_invalid_run(
@@ -574,9 +600,6 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
                             "output": usage1.get("output_tokens", 0)},
                     response=step1_text, step1_response=step1_text, step2_response=""))
                 continue
-            finally:
-                os.unlink(sys_file2.name)
-
             scores = score_l5(step1_text, step2_text, case, config, debug=debug)
             results.append({
                 "run": i + 1,
