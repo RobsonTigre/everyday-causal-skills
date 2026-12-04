@@ -448,7 +448,7 @@ def build_fingerprint(config: dict, case_paths: list[str],
         # fingerprint proves what was asked for, not what answered. Inventing a served
         # identity would be a provenance claim the harness cannot support.
         "model": config.get("model", "unknown"),
-        "model_alias_invoked": scorer._MODEL_MAP.get(config.get("model", ""), "sonnet"),
+        "model_alias_invoked": scorer._MODEL_MAP.get(config.get("model", ""), config.get("model", "sonnet")),
         "judge_model": config.get("judge", {}).get("model", "unknown"),
         "claude_cli": _claude_version(),
         "manifests": _manifest_contents(),
@@ -604,7 +604,7 @@ def canary_skill(config: dict) -> None:
     """
     proc = subprocess.run(
         ["claude", "-p", "Reply with exactly: OK",
-         "--model", scorer._MODEL_MAP.get(config.get("model", ""), "sonnet"),
+         "--model", scorer._MODEL_MAP.get(config.get("model", ""), config.get("model", "sonnet")),
          "--output-format", "text", "--tools", "",
          "--no-session-persistence", "--setting-sources", "local"],
         capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)

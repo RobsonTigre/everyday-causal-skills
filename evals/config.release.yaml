@@ -41,10 +41,10 @@ backend: cli
 # KNOWN GAP: the identity of the model that actually *served* each request is not
 # captured. The CLI does not report it on the text output path, so the fingerprint proves
 # what was asked for, not what answered.
-model: claude-sonnet-4-20250514
+model: claude-sonnet-5-5
 
 judge:
-  model: claude-sonnet-4-20250514
+  model: claude-sonnet-5-5
   max_attempts: 3        # scorer.py:56
   retry_backoff: 5.0     # scorer.py:57 — exponential
   timeout: 120            # scorer.py — per claude -p judge call; a timeout is

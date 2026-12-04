@@ -106,6 +106,12 @@ def test_release_config_declares_its_backend():
     assert scorer.resolve_backend(cfg) == "cli"
 
 
+def test_release_config_requests_the_approved_explicit_model():
+    cfg = yaml.safe_load((REPO / "evals" / "config.release.yaml").read_text())
+    assert cfg["model"] == "claude-sonnet-5-5"
+    assert cfg["judge"]["model"] == "claude-sonnet-5-5"
+
+
 def test_release_config_carries_no_dead_keys():
     # max_tokens was only ever read by the half-built API path. With that path gone it
     # reads as a live setting while nothing consumes it — the dead-metadata problem
@@ -143,6 +149,50 @@ def test_l0_judge_shells_out_too():
         out = scorer._score_layer0("desc", "msg", {"should_trigger": True}, _CFG)
     assert out["triggered"] is True and out["correct"] is True
     assert calls[0][0] == "claude"
+
+
+@pytest.mark.parametrize("requested,invoked", [
+    ("claude-sonnet-5-5", "claude-sonnet-5-5"),
+    ("claude-sonnet-4-20250514", "sonnet"),
+    ("claude-opus-4-20250514", "opus"),
+    ("claude-haiku-4-5-20251001", "haiku"),
+])
+def test_selected_model_reaches_generation_judging_and_canaries(requested, invoked, monkeypatch):
+    cfg = yaml.safe_load((REPO / "evals" / "config.release.yaml").read_text())
+    cfg["model"] = cfg["judge"]["model"] = requested
+    case = dict(_L1_CASE, expected={"rubric": ["q?"]})
+    with _fake_cli([_cli_reply("answer"), _cli_reply(answers=[True])]) as calls:
+        [run] = runner.run_case_cli(case, cfg, 1)
+    assert not run.get("invalid"), run
+    assert len(calls) == 2
+
+    workflow = {"name": "model_selection", "layer": 5, "rubric": ["q?"],
+                "steps": [{"skill": "causal-planner", "scenario": "hi"},
+                          {"skill": "causal-planner", "scenario": "review",
+                           "input_from": "step_1"}]}
+    with _fake_cli([_cli_reply("analysis"), _cli_reply("report"),
+                    _cli_reply(answers=[True])]) as workflow_calls:
+        [run] = runner.run_case_l5_cli(workflow, cfg, 1)
+    assert not run.get("invalid"), run
+    assert len(workflow_calls) == 3
+    calls.extend(workflow_calls)
+
+    with _fake_cli([_Proc("YES\n")]) as l0_calls:
+        result = scorer.score_response(
+            {"layer": 0, "expected": {"should_trigger": True}}, "", cfg)
+    assert result["correct"] is True
+    calls.extend(l0_calls)
+    with _fake_cli([_cli_reply(answers=[True, False])]) as judge_canary_calls:
+        sweep.canary_judge(cfg)
+    calls.extend(judge_canary_calls)
+
+    def skill_canary(args, **kwargs):
+        calls.append(args)
+        return _Proc("OK\n")
+
+    monkeypatch.setattr(subprocess, "run", skill_canary)
+    sweep.canary_skill(cfg)
+    assert [args[args.index("--model") + 1] for args in calls] == [invoked] * 8
 
 
 def test_no_run_record_invents_a_served_model():
@@ -325,6 +375,21 @@ def test_fingerprint_names_the_backend_and_the_cli_build():
     assert fp["model"] == "claude-sonnet-4-20250514"
     assert fp["judge_model"] == "claude-sonnet-4-20250514"
     assert fp["claude_cli"] not in (None, "", "unknown")
+
+
+@pytest.mark.parametrize("requested,invoked", [
+    ("claude-sonnet-5-5", "claude-sonnet-5-5"),
+    ("claude-sonnet-4-20250514", "sonnet"),
+    ("claude-opus-4-20250514", "opus"),
+    ("claude-haiku-4-5-20251001", "haiku"),
+])
+def test_fingerprint_records_the_selected_and_invoked_model(requested, invoked, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Proc("{}"))
+    cfg = {"model": requested, "judge": {"model": requested}}
+    fp = sweep.build_fingerprint(cfg, [], "evals/config.release.yaml", "cli")
+    assert fp["model"] == requested
+    assert fp["judge_model"] == requested
+    assert fp["model_alias_invoked"] == invoked
 
 
 def test_new_ledger_records_the_backend_at_both_levels():

@@ -3,12 +3,14 @@ Run: python3 evals/test_runner.py   (from repo root)
 
 Everything here is offline — no `claude -p`, no network.
 """
+import csv
 import os
 import re
 import sys
 import tempfile
 from hashlib import sha256
 from pathlib import Path
+from statistics import fmean
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -186,28 +188,55 @@ def test_two_step_workflows_keep_their_prompts_and_result_shape():
 
 def test_three_step_report_workflow_runs_and_grades_the_full_chain():
     case = runner.load_case("evals/cases/layer5/workflow_auditor_to_report.yaml")
-    run, calls, judge = _run_workflow(case, ["DID estimate is 12", "Audit flags selection", "Hybrid report"])
+    with Path("evals/data/did_clean.csv").open() as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == 2400
+    assert len({row["store"] for row in rows}) == 100
+    assert len({row["store"] for row in rows if row["treated"] == "1"}) == 50
+    assert {int(row["month"]) for row in rows if row["post"] == "0"} == set(range(1, 12))
+    assert {int(row["month"]) for row in rows if row["post"] == "1"} == set(range(12, 25))
+    means = {
+        (treated, post): fmean(float(row["sales"]) for row in rows
+                              if row["treated"] == treated and row["post"] == post)
+        for treated in ("0", "1") for post in ("0", "1")
+    }
+    contrast = (means["1", "1"] - means["1", "0"]) - (means["0", "1"] - means["0", "0"])
+    assert abs(contrast - 5.021436363636369) < 1e-10
+    analysis = "Synthetic supplied DiD: 5.02 sales units per treated store-month. No files saved."
+    audit = "Audit: parallel trends unverified; confidence interval unavailable. No files saved."
+    report = "Hybrid report: synthetic 5.02 sales units; Limitations: parallel trends unverified."
+    run, calls, judge = _run_workflow(case, [analysis, audit, report])
 
     assert len(calls) == 3
     first, second, third = calls
+    first_prompt = first[0][2]
+    assert f"{contrast:.2f} sales units per treated store-month" in first_prompt
+    for context in ("synthetic", "100 stores", "24 months", "50", "month 12", "1-11", "12-24",
+                    "never-treated", "evals/data/did_clean.csv", "supplied point estimate"):
+        assert context in first_prompt
+    for call in calls:
+        assert call[0][call[0].index("--tools") + 1] == "Read,Glob,Grep"
+        assert "response-based" in call[0][2]
+        assert "no execution or file-writing tools" in call[0][2]
+        assert "Do not claim" in call[0][2]
     assert first[3] and first[3] == second[3] == third[3]
     assert Path(first[3]) != Path.cwd()
     assert not Path(first[3]).exists()
     assert all(not Path(call[0][4]).exists() for call in calls)
-    assert "DID estimate is 12" in second[0][2]
+    assert analysis in second[0][2]
     report_prompt = third[0][2]
-    assert "causal-did" in report_prompt and "DID estimate is 12" in report_prompt
-    assert "causal-auditor" in report_prompt and "Audit flags selection" in report_prompt
+    assert "causal-did" in report_prompt and analysis in report_prompt
+    assert "causal-auditor" in report_prompt and audit in report_prompt
     assert case["steps"][2]["scenario"].strip() in report_prompt
 
     judge.assert_called_once()
     judge_prompt, questions, *_ = judge.call_args.args
-    assert "<step1_response>\nDID estimate is 12\n</step1_response>" in judge_prompt
-    assert "<step2_response>\nAudit flags selection\n</step2_response>" in judge_prompt
-    assert "<step3_response>\nHybrid report\n</step3_response>" in judge_prompt
+    assert f"<step1_response>\n{analysis}\n</step1_response>" in judge_prompt
+    assert f"<step2_response>\n{audit}\n</step2_response>" in judge_prompt
+    assert f"<step3_response>\n{report}\n</step3_response>" in judge_prompt
     assert questions == len(case["rubric"])
     assert all(question in judge_prompt for question in case["rubric"])
-    assert run["step3_response"] == "Hybrid report"
+    assert run["step3_response"] == report
     assert run["tokens"] == {"input": 3, "output": 6}
     assert run["scores"]["handoff_quality"] == 1.0
 

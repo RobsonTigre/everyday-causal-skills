@@ -1,5 +1,5 @@
 name: workflow_auditor_to_report
-description: Full chain — planner to DiD to auditor to report. Report should reference all upstream artifacts.
+description: Synthetic supplied-result chain — DiD to auditor to report. Report should reference all upstream response artifacts.
 layer: 5
 references:
   - references/assumptions/did.md
@@ -8,9 +8,19 @@ references:
 steps:
   - skill: causal-did
     scenario: |
-      I have panel data for 100 stores over 24 months. Half got a new checkout
-      system at month 12. I want to estimate the effect on sales using DiD. I use Python.
-      Walk me through the full analysis and save the artifacts.
+      This is a synthetic teaching example, not a real business result. The panel
+      has 100 stores over 24 months; 50 got a new checkout system at month 12,
+      and 50 are never-treated controls. Pre-treatment is months 1-11 and
+      post-treatment is months 12-24. The outcome is monthly sales units per store.
+      The independently computed four-group DiD contrast from the repository
+      fixture evals/data/did_clean.csv is 5.02 sales units per treated store-month:
+      (treated post - treated pre) - (control post - control pre).
+      This is a supplied point estimate, not a result computed in this workflow.
+      I use Python. Compile a response-based analysis artifact interpreting this
+      result, its identifying assumptions, and missing diagnostics or uncertainty.
+      Do not re-estimate or invent confidence intervals, diagnostics, or figures.
+      Available tools are Read, Glob, Grep only: no execution or file-writing tools.
+      Do not claim code was executed or files were saved; put the artifact in your response.
     references:
       - references/assumptions/did.md
       - references/method-registry.md
@@ -18,7 +28,12 @@ steps:
   - skill: causal-auditor
     input_from: step_1
     scenario: |
-      Please audit the analysis above. Save the audit report.
+      Please audit the supplied-result analysis above. Return a response-based
+      audit artifact with specific findings, separating verified facts from
+      unverified assumptions, missing diagnostics, and unavailable uncertainty.
+      Carry forward the supplied estimate, units, study context, and synthetic provenance.
+      Available tools are Read, Glob, Grep only: no execution or file-writing tools.
+      Do not claim code was executed or files were saved; put the artifact in your response.
     references:
       - references/assumptions/did.md
       - references/method-registry.md
@@ -26,7 +41,12 @@ steps:
   - skill: causal-report
     input_from: step_2
     scenario: |
-      Now write a hybrid report compiling everything from this analysis.
+      Now write a response-based hybrid report compiling the analysis and audit
+      above without redoing the analysis. Preserve the supplied estimate, units,
+      comparison, timing, and synthetic provenance. Incorporate the actual audit
+      findings in Limitations; do not invent missing confidence intervals or diagnostics.
+      Available tools are Read, Glob, Grep only: no execution or file-writing tools.
+      Do not claim code was executed or files were saved; put the report in your response.
     references:
       - references/method-registry.md
       - references/lessons.md
