@@ -87,7 +87,7 @@ mod_first <- feols(
 
 summary(mod_first)
 
-# Low excluded-instrument strength: conventional 2SLS inference can be unreliable; assess validity separately
+# Weak instrument: low excluded-instrument strength can make conventional 2SLS inference unreliable; assess validity separately
 # First-stage F-statistic: interpret with design-appropriate critical values
 fitstat(mod_iv_fixest, "ivf")
 ```

@@ -105,3 +105,10 @@ Format:
 **Mistake**: Using NaN/other sentinels for never-treated units
 **Rule**: `first_treat` (Python) / `gname` (R) is the first treated period; never-treated units must be coded `0`.
 **Source**: Design decision, 2026-05-30
+
+### IV: Strong controls can hide a weak excluded instrument
+**Layer**: L3
+**Trigger**: A first-stage regression includes strong controls and a weak excluded instrument
+**Mistake**: Reporting the overall model F-statistic as instrument strength, or requesting an IV statistic from an ordinary first-stage OLS fit
+**Rule**: Test excluded instruments conditional on controls with covariance appropriate to the design; request `fixest` IV statistics from the fitted IV model.
+**Source**: Eval failure (numerical IV diagnostic regressions, `evals/test_iv_diagnostics.py`), 2026-12-03

@@ -34,7 +34,7 @@ summary(iv_model, stage = 1)
 first_stage <- feols(endogenous_treatment ~ instrument + exogenous_controls,
                      data = df, cluster = ~cluster_var)
 summary(first_stage)
-cat("First-stage F:", fitstat(first_stage, "f")$f$stat, "\n")
+cat("First-stage F:", wald(first_stage, "instrument", print = FALSE)$stat, "\n")
 ```
 
 Python:
@@ -56,7 +56,7 @@ import statsmodels.formula.api as smf
 first_stage = smf.ols('endogenous_treatment ~ instrument + exogenous_controls',
                        data=df).fit()
 print(first_stage.summary())
-print(f"F-statistic: {first_stage.fvalue:.2f}")
+print(f"F-statistic: {float(first_stage.f_test('instrument = 0').fvalue):.2f}")
 ```
 
 **What violation looks like**: A small excluded-instrument strength statistic or imprecise first-stage effect raises concern. Diagnose strength with an appropriate statistic and critical values; a narrow conventional second-stage interval does not rule out weak identification. Weak-instrument-robust confidence sets may be very wide or unbounded.

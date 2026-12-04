@@ -137,11 +137,11 @@ library(modelsummary)
 # Low excluded-instrument strength: conventional 2SLS inference can be unreliable; assess validity separately
 first_stage <- feols(treatment ~ instrument + X1 + X2, data = df)
 summary(first_stage)
-cat("First-stage F-statistic:", fitstat(first_stage, "ivf")$ivf$stat, "\n")
 
 # 2SLS estimation
 iv_model <- feols(outcome ~ X1 + X2 | treatment ~ instrument, data = df)
 summary(iv_model)
+cat("First-stage F-statistic:", fitstat(iv_model, "ivf", simplify = TRUE)$stat, "\n")
 
 # Naive OLS for comparison
 ols_model <- feols(outcome ~ treatment + X1 + X2, data = df)
@@ -167,7 +167,7 @@ import statsmodels.formula.api as smf
 # First stage
 # Weak identification: robust inference may remain inconclusive and still requires instrument validity
 first_stage = smf.ols('treatment ~ instrument + X1 + X2', data=df).fit()
-print("First-stage F-statistic:", first_stage.fvalue)
+print("First-stage F-statistic:", float(first_stage.f_test("instrument = 0").fvalue))
 print(first_stage.summary())
 
 # 2SLS estimation
