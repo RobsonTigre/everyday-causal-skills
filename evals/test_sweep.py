@@ -1161,6 +1161,52 @@ def test_eval_python_validation_rejects_an_interpreter_missing_l3_packages():
     assert problems, "bare python3 must not qualify as the L3 executor"
 
 
+def test_dependency_probe_distinguishes_wheel_payloads_from_imports(tmp_path, monkeypatch):
+    def distribution(name, files, top_level=None):
+        metadata = f"{name.replace('-', '_')}-1.0.dist-info"
+        files = dict(files)
+        files[f"{metadata}/METADATA"] = f"Name: {name}\nVersion: 1.0\n"
+        if top_level is not None:
+            files[f"{metadata}/top_level.txt"] = top_level
+        files[f"{metadata}/RECORD"] = "".join(f"{path},,\n" for path in files)
+        for relative, content in files.items():
+            path = tmp_path / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+
+    distribution("probe-wheel", {
+        "probe_alias/__init__.py": "",
+        "probe_alias.libs/libsupport.so": "",
+        "probe_namespace/portion.py": "",
+        "probe_module.py": "",
+    })
+    distribution("probe-top-level", {
+        "probe_top_alias.py": "",
+        "probe_unlisted/__init__.py": "raise ImportError('not a declared import')",
+    }, top_level="probe_top_alias\n")
+    distribution("probe-broken", {
+        "probe_healthy/__init__.py": "",
+        "probe_broken/__init__.py": "raise ImportError('deliberate regression fixture')",
+    })
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("EVAL_PYTHON", sys.executable)
+    monkeypatch.setattr(sweep, "_declared_python_packages",
+                        lambda: ["probe-wheel", "probe-top-level", "probe-broken"])
+    monkeypatch.setattr(sweep, "_r_requires", lambda path: [])
+
+    assert sweep._declared_dependency_versions()["python"] == {
+        "probe-wheel": {"dist": "1.0", "modules": {
+            "probe_alias": True, "probe_namespace": True, "probe_module": True,
+        }, "importable": True},
+        "probe-top-level": {"dist": "1.0", "modules": {
+            "probe_top_alias": True,
+        }, "importable": True},
+        "probe-broken": {"dist": "1.0", "modules": {
+            "probe_healthy": True, "probe_broken": False,
+        }, "importable": False},
+    }
+
+
 def test_dependency_probe_resolves_real_import_names():
     """Import names come from each distribution's own metadata, never guessed from the
     distribution name. This repo's signature bug is that mismatch: distribution

@@ -344,6 +344,8 @@ def _declared_dependency_versions() -> dict:
         "                head = parts[0]\n"
         "                if head.endswith(('.dist-info', '.data', '.egg-info')): continue\n"
         "                if head.startswith(('_', '.')) or head == '__pycache__': continue\n"
+        # A wheel directory named numpy.libs is not the import path numpy/libs.
+        "                if len(parts) > 1 and '.' in head: continue\n"
         "                cand = head[:-3] if head.endswith('.py') else head\n"
         "                if len(parts) > 1 or head.endswith('.py'):\n"
         "                    if cand not in seen: seen.append(cand)\n"
