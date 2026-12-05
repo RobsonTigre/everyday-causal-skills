@@ -63,6 +63,36 @@ def _block_containing(marker: str) -> str:
     raise AssertionError(f"no R block in {_TEMPLATE} contains {marker!r}")
 
 
+@pytest.mark.parametrize("path,marker,object_name", [
+    ("templates/r/timeseries.md", "CausalArima(", "ca_fit"),
+    ("skills/causal-timeseries/SKILL.md", "result <- CausalArima(", "result"),
+])
+def test_causalarima_interval_inverts_average_bootstrap_errors(path, marker, object_name):
+    block = next(b for b in _r_blocks((_REPO_ROOT / path).read_text()) if marker in b)
+    interval_code = "\n".join(line for line in block.splitlines()
+                              if "avg_effect_boot" in line or "avg_effect_ci" in line)
+    # Error-column means are 0, 1, 2, 3; invert their quantiles around effect 10.
+    script = (
+        f"{object_name} <- list(causal.effect = c(8, 12), "
+        "boot = list(effect = matrix(c(-2, 2, -1, 3, 4, 0, 5, 1), nrow = 2)))\n"
+        "y_post <- c(108, 112)\n"
+        f"printed <- capture.output({{\n{interval_code}\n}})\n"
+        'bounds <- scan(text = sub("95% CI for temporal average effect: ", "", printed), '
+        "quiet = TRUE)\n"
+    )
+    # Both extraction examples must shift with the effect, not with outcome levels.
+    for shift in (0, 20):
+        shifted = script.replace("c(8, 12)", f"c({8 + shift}, {12 + shift})")
+        shifted += ('cat(sprintf("ESTIMATE:%f\\n", mean('
+                    f'{object_name}$causal.effect)))\n'
+                    'cat(sprintf("CI_LOWER:%f\\n", bounds[1]))\n'
+                    'cat(sprintf("CI_UPPER:%f\\n", bounds[2]))\n')
+        result = _execute_code(shifted, language="r")
+        assert result["ran"] is True, result
+        assert result["values"]["CI_LOWER"] == pytest.approx(7.075 + shift)
+        assert result["values"]["CI_UPPER"] == pytest.approx(9.925 + shift)
+
+
 def test_causalarima_template_runs_against_its_own_case_fixture():
     # CausalArima has no covariates, so the ARIMA case's CSV is just date,outcome --
     # the full Data Preparation block's ts_data construction (which selects

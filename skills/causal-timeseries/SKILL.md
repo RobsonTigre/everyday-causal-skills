@@ -208,9 +208,9 @@ summary(result)
 plot(result)
 
 # Extract key numbers (summary() above prints a human-readable table only)
-y_post <- outcome_ts[date_vector >= intervention_date]
 cat("Temporal average causal effect:", mean(result$causal.effect), "\n")
-avg_effect_boot <- mean(y_post) - colMeans(result$boot$boot.distrib)
+# Algorithm S1.1: invert each average bootstrap estimation error around the estimate.
+avg_effect_boot <- mean(result$causal.effect) - colMeans(result$boot$effect)
 cat("95% CI for temporal average effect:", quantile(avg_effect_boot, c(0.025, 0.975)), "\n")
 ```
 

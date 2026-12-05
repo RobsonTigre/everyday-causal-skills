@@ -112,3 +112,10 @@ Format:
 **Mistake**: Reporting the overall model F-statistic as instrument strength, or requesting an IV statistic from an ordinary first-stage OLS fit
 **Rule**: Test excluded instruments conditional on controls with covariance appropriate to the design; request `fixest` IV statistics from the fitted IV model.
 **Source**: Eval failure (numerical IV diagnostic regressions, `evals/test_iv_diagnostics.py`), 2026-12-03
+
+### Time series: Bootstrap errors are not counterfactual outcome draws
+**Layer**: L3
+**Trigger**: Extracting a temporal-average confidence interval from the current R CausalArima bootstrap output
+**Mistake**: Reading the removed boot.distrib field or subtracting boot$effect errors from the observed outcome level
+**Rule**: Confirm the package draw contract. For boot$effect estimation errors, average within each replication and subtract from the estimated average causal effect before taking interval quantiles; preserve temporal dependence.
+**Source**: Menchetti et al. (2023), equation 4.12 and Online Appendix Algorithm S1.1; supplied replication Functions/Functions.R:494-581; failing R execution and numeric interval regressions, 2026-12-04
