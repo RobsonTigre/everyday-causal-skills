@@ -84,10 +84,14 @@ def _no_case_validation():
 # --- Backend resolution ------------------------------------------------------
 
 def test_absent_backend_resolves_to_the_one_that_exists():
-    # One backend, so nothing to guess wrong — an absent key is not an error.
+    # Absent backend retains compatibility with historical configurations.
     assert scorer.resolve_backend({}) == "cli"
     assert scorer.resolve_backend(None) == "cli"
     assert scorer.resolve_backend({"backend": "cli"}) == "cli"
+
+
+def test_chatgpt_subscription_backend_is_selected_explicitly():
+    assert scorer.resolve_backend({"backend": "codex-cli"}) == "codex-cli"
 
 
 def test_an_unimplemented_backend_is_refused_not_quietly_served_by_the_cli():
@@ -102,14 +106,15 @@ def test_an_unimplemented_backend_is_refused_not_quietly_served_by_the_cli():
 
 def test_release_config_declares_its_backend():
     cfg = yaml.safe_load((REPO / "evals" / "config.release.yaml").read_text())
-    assert cfg["backend"] == "cli"
-    assert scorer.resolve_backend(cfg) == "cli"
+    assert cfg["backend"] == "codex-cli"
+    assert scorer.resolve_backend(cfg) == "codex-cli"
 
 
 def test_release_config_requests_the_approved_explicit_model():
     cfg = yaml.safe_load((REPO / "evals" / "config.release.yaml").read_text())
-    assert cfg["model"] == "claude-sonnet-5-5"
-    assert cfg["judge"]["model"] == "claude-sonnet-5-5"
+    assert cfg["model"] == "gpt-6.1-sol"
+    assert cfg["judge"]["model"] == "gpt-6.1-sol"
+    assert cfg["reasoning_effort"] == "high"
 
 
 def test_release_config_carries_no_dead_keys():
@@ -159,6 +164,7 @@ def test_l0_judge_shells_out_too():
 ])
 def test_selected_model_reaches_generation_judging_and_canaries(requested, invoked, monkeypatch):
     cfg = yaml.safe_load((REPO / "evals" / "config.release.yaml").read_text())
+    cfg["backend"] = "cli"  # This compatibility test mocks the legacy CLI boundary.
     cfg["model"] = cfg["judge"]["model"] = requested
     case = dict(_L1_CASE, expected={"rubric": ["q?"]})
     with _fake_cli([_cli_reply("answer"), _cli_reply(answers=[True])]) as calls:

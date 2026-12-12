@@ -9,10 +9,9 @@ failing, and roughly forty cases never got a trustworthy measurement.
 Cases that fail to measure are requeued; cases that measure and miss their
 threshold are not (that is a real result, not weather).
 
-Every measurement runs through `claude -p` and needs an authenticated Claude CLI
-account. That is checked before anything is dispatched, named in the failure message,
-and recorded in the measurement fingerprint — the harness previously depended on it
-without saying so anywhere, so being logged out surfaced as an unexplained exit 1.
+Every measurement uses the configured CLI account. The release configuration selects
+Codex with ChatGPT login; legacy Claude measurements remain readable. The backend and
+model policy are recorded in the fingerprint and cannot change during a resumed sweep.
 
 Run: python3 evals/sweep.py --runs 5
 Exit: 0 all pass · 1 real failures · 2 unmeasured remain · 3 NOTHING was measured
@@ -423,6 +422,14 @@ def build_fingerprint(config: dict, case_paths: list[str],
     would refuse resume for runs that never touched it. Opt-in per caller; the empty
     default is byte-identical to hashing `_HARNESS_FILES` alone, which a test pins.
     """
+    codex = {}
+    codex_harness = ()
+    if backend == "codex-cli":
+        import codex_backend
+
+        codex = codex_backend.metadata(config.get("model", ""), config.get("reasoning_effort", "high"))
+        codex_harness = ("codex_backend.py", "codex_files.py", "codex_models.json")
+
     h = hashlib.sha256()
     for p in sorted(case_paths):
         h.update(Path(p).read_bytes())
@@ -431,7 +438,7 @@ def build_fingerprint(config: dict, case_paths: list[str],
     # mid-sweep silently changes the meaning of results already collected, and
     # the commit hash won't move while the tree is dirty.
     harness = hashlib.sha256()
-    for name in (*_HARNESS_FILES, *sorted(extra_harness_files)):
+    for name in (*_HARNESS_FILES, *codex_harness, *sorted(extra_harness_files)):
         harness.update((Path(__file__).parent / name).read_bytes())
 
     return {
@@ -452,7 +459,11 @@ def build_fingerprint(config: dict, case_paths: list[str],
         "model": config.get("model", "unknown"),
         "model_alias_invoked": scorer._MODEL_MAP.get(config.get("model", ""), config.get("model", "sonnet")),
         "judge_model": config.get("judge", {}).get("model", "unknown"),
-        "claude_cli": _claude_version(),
+        "claude_cli": None if backend == "codex-cli" else _claude_version(),
+        **({"codex_cli": codex["codex_cli_version"],
+            "codex_catalog_sha256": codex["catalog_sha256"],
+            "codex_tool_policy_sha256": codex["tool_policy_sha256"],
+            "reasoning_effort": config.get("reasoning_effort", "high")} if codex else {}),
         "manifests": _manifest_contents(),
         "interpreters": _executor_versions(),
         "dependencies": _declared_dependency_versions(),
@@ -472,6 +483,7 @@ def build_fingerprint(config: dict, case_paths: list[str],
 MEASUREMENT_KEYS = (
     "commit", "cases_sha256", "harness_sha256", "content_sha256", "config_path",
     "backend", "model", "model_alias_invoked", "judge_model", "claude_cli", "manifests",
+    "codex_cli", "codex_catalog_sha256", "codex_tool_policy_sha256", "reasoning_effort",
     "interpreters", "dependencies",
 )
 
@@ -494,6 +506,10 @@ _KEY_MEANING = {
     "model_alias_invoked": "the model alias invoked",
     "judge_model": "the judge model",
     "claude_cli": "the Claude CLI version",
+    "codex_cli": "the Codex CLI version",
+    "codex_catalog_sha256": "the frozen Codex model capabilities",
+    "codex_tool_policy_sha256": "the Codex generation and judge tool policy",
+    "reasoning_effort": "the Codex reasoning effort",
     "manifests": "the plugin manifests",
     "interpreters": "the R / Python interpreters",
     "dependencies": "the declared dependency versions",
@@ -604,6 +620,17 @@ def canary_skill(config: dict) -> None:
     empty stderr. `stdin=DEVNULL` so that failure can never turn into an interactive
     login prompt — the harness must not, and now cannot, sit waiting on a terminal.
     """
+    if scorer.resolve_backend(config) == "codex-cli":
+        import codex_backend
+
+        try:
+            text, _ = scorer.invoke_codex("Reply with exactly: OK", config, model=config.get("model", ""),
+                                          timeout=120, label="SKILL CANARY")
+        except codex_backend.CodexError as error:
+            raise RuntimeError(f"Codex skill canary: {error}") from error
+        if not text.strip():
+            raise RuntimeError("Codex skill canary returned empty text")
+        return
     proc = subprocess.run(
         ["claude", "-p", "Reply with exactly: OK",
          "--model", scorer._MODEL_MAP.get(config.get("model", ""), config.get("model", "sonnet")),
@@ -724,21 +751,38 @@ def release_preconditions(config: dict, config_path: str | None = None) -> list[
     return problems
 
 
-def backend_availability(backend: str) -> list[str]:
+def backend_availability(backend: str, config: dict | None = None) -> list[str]:
     """What the backend needs, checked without calling any model.
 
     Free to run, so it always runs. The point is that a missing executable is named as
     such, immediately, instead of surfacing later as an opaque `claude -p exited 1`
     that says nothing about which credential is absent.
     """
+    import shutil
+
     problems: list[str] = []
     if backend == "cli":
-        import shutil
         if not shutil.which("claude"):
             problems.append(
                 "the `claude` executable is not on PATH. Evaluations run through an "
                 "authenticated Claude CLI account; install the CLI and sign in outside "
                 "this harness.")
+    elif backend == "codex-cli":
+        if not shutil.which("codex"):
+            problems.append(
+                "the `codex` executable is not on PATH. Install Codex CLI and sign in "
+                "using your ChatGPT account outside this harness.")
+        else:
+            import codex_backend
+
+            try:
+                codex_backend.check_login()
+                if config is not None:
+                    models = {config.get("model", ""), config.get("judge", {}).get("model", config.get("model", ""))}
+                    for model in models:
+                        codex_backend.metadata(model, config.get("reasoning_effort", "high"))
+            except codex_backend.CodexError as error:
+                problems.append(str(error))
     return problems
 
 
@@ -755,7 +799,7 @@ def preflight_static(config: dict, backend: str, strict_warnings: bool = False) 
         raise RuntimeError(
             f"{len(problems)} case(s) fail schema validation; run evals/validate_cases.py")
 
-    availability = backend_availability(backend)
+    availability = backend_availability(backend, config)
     if availability:
         raise RuntimeError("; ".join(availability))
 
@@ -1229,7 +1273,8 @@ def render_verdict_md(verdict: dict, current_fingerprint: dict | None = None) ->
         # readable as diagnostic artifacts, and rendering one must not crash on a key
         # it predates.
         f"**Backend**: {fp.get('backend') or 'unrecorded (pre-backend ledger)'}"
-        + f" · {fp['claude_cli']}",
+        + (f" · Codex CLI {fp['codex_cli']} · reasoning {fp['reasoning_effort']}"
+           if fp.get("backend") == "codex-cli" else f" · {fp['claude_cli']}"),
         f"**Cases**: {fp['case_count']} (sha256 `{fp['cases_sha256'][:16]}…`)",
     ]
     if fp.get("content_sha256"):
@@ -1517,7 +1562,7 @@ def _preflight_failure_note(ledger_path: Path) -> str:
     quality result.
     """
     return (
-        "\nEvaluations run through an authenticated Claude CLI account on this "
+        "\nEvaluations run through the selected authenticated CLI account on this "
         "machine. This harness does not and will not start an interactive login.\n"
         "\n0 cases were measured. This is NOT a FAIL and NOT a PASS — no case reached "
         "a threshold, so there is no verdict to report and none was written.\n"
@@ -1591,6 +1636,12 @@ def main() -> int:
     except ValueError as e:
         print(f"Refusing to run: {e}")
         return 3
+
+    if backend == "codex-cli" and not args.recompile:
+        availability = backend_availability(backend, config)
+        if availability:
+            print("Refusing to run: " + "; ".join(availability))
+            return 3
 
     if release:
         blockers = release_preconditions(config, args.config)

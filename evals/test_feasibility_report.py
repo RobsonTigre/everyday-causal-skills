@@ -81,7 +81,9 @@ def test_new_computation_finding_quotes_requirement_and_actual_tool_grant(tmp_pa
     assert "rubric.actionable/result" in result.stdout
     assert "evals/cases/layer4/example.yaml:11" in result.stdout
     assert f"> {question}" in result.stdout
-    assert 'evals/runner.py:468' in result.stdout
+    grant_line = next(index for index, line in enumerate((root / "evals/runner.py").read_text().splitlines(), 1)
+                      if '"--tools", "Read,Glob,Grep",' in line)
+    assert f'evals/runner.py:{grant_line}' in result.stdout
     assert '> "--tools", "Read,Glob,Grep",' in result.stdout
     assert "no tool for executing analysis code" in result.stdout
 
@@ -235,6 +237,59 @@ def test_runner_tool_and_readable_workspace_contract_changes_require_review(tmp_
         assert "Operational error:" in result.stderr
         assert "review report assumptions" in result.stderr
         assert "Advisory feasibility report" not in result.stdout
+
+
+def test_selected_codex_release_quotes_literal_tools_and_disabled_catalogue(tmp_path):
+    root = repo_fixture(tmp_path)
+    case_file(root, question="Does it execute the analysis code to compute a new ATT estimate?")
+    (root / "evals/config.release.yaml").write_text("backend: codex-cli\nmodel: gpt-6.1-sol\n")
+    for filename in ("codex_files.py", "codex_models.json"):
+        (root / "evals" / filename).write_bytes((REPO / "evals" / filename).read_bytes())
+    # An inactive Claude grant cannot establish the selected Codex contract.
+    runner = root / "evals/runner.py"
+    runner.write_text(runner.read_text().replace('"Read,Glob,Grep"', '"Read,Glob,Grep,Bash,Write"'))
+    before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    result = report(root)
+    assert result.returncode == 0, result.stderr
+    assert "example — 1 suspected conflict(s)" in result.stdout
+    assert "evals/config.release.yaml:1\n> backend: codex-cli" in result.stdout
+    assert "Codex read/search-only grant" in result.stdout
+    assert "evals/codex_files.py:" in result.stdout
+    for name in ("Read", "Glob", "Grep"):
+        assert f'"name": "{name}"' in result.stdout
+    assert "evals/codex_models.json:" in result.stdout
+    for field, value in {"shell_type": '"disabled"', "apply_patch_tool_type": "null",
+                         "experimental_supported_tools": "[]", "supports_search_tool": "false",
+                         "tool_mode": '"direct"', "multi_agent_version": '"disabled"'}.items():
+        assert f'"{field}": {value}' in result.stdout
+    assert '"--tools"' not in result.stdout
+    assert "no tool for executing analysis code" in result.stdout
+    assert {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+
+
+def test_selected_codex_contract_changes_are_operational_errors(tmp_path):
+    for change in ("tools", "catalogue", "model", "backend"):
+        root = repo_fixture(tmp_path / change)
+        case_file(root)
+        config = root / "evals/config.release.yaml"
+        config.write_text("backend: codex-cli\nmodel: gpt-6.1-sol\n")
+        for filename in ("codex_files.py", "codex_models.json"):
+            (root / "evals" / filename).write_bytes((REPO / "evals" / filename).read_bytes())
+        if change == "tools":
+            tools = root / "evals/codex_files.py"
+            tools.write_text(tools.read_text().replace('"name": "Read"', '"name": "Bash"'))
+        elif change == "catalogue":
+            catalog = root / "evals/codex_models.json"
+            catalog.write_text(catalog.read_text().replace('"shell_type": "disabled"', '"shell_type": "default"'))
+        else:
+            config.write_text("backend: unsupported\n" if change == "backend" else "backend: codex-cli\nmodel: missing\n")
+        result = report(root)
+        assert result.returncode == 2, (change, result.stdout, result.stderr)
+        assert "Operational error:" in result.stderr
+        assert "review report assumptions" in result.stderr
+        assert "Advisory feasibility report" not in result.stdout
+        assert "Traceback" not in result.stderr
 
 
 def test_prose_supplied_results_make_generic_analysis_requests_uncertain(tmp_path):

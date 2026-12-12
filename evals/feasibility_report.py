@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -18,6 +19,15 @@ def tool_evidence(root: Path) -> str:
              and any(isinstance(target, ast.Name) and target.id == "_SANDBOX_LINK_DIRS" for target in node.targets)]
     if len(links) != 1 or ast.literal_eval(links[0].value) != ("templates", "references"):
         raise ValueError("run_case_cli readable workspace changed; review report assumptions")
+    workspace = (f"\n  Readable workspace — evals/runner.py:{links[0].lineno}\n> "
+                 + text.splitlines()[links[0].lineno - 1].strip())
+    release = root / "evals/config.release.yaml"
+    if release.is_file():
+        config = yaml.safe_load(release.read_text())
+        if not isinstance(config, dict) or config.get("backend", "cli") not in ("cli", "codex-cli"):
+            raise ValueError("cannot establish selected release backend; review report assumptions")
+        if config.get("backend") == "codex-cli":
+            return codex_tool_evidence(root, config) + workspace
     functions = [node for node in tree.body
                  if isinstance(node, ast.FunctionDef) and node.name == "run_case_cli"]
     if len(functions) != 1:
@@ -34,8 +44,51 @@ def tool_evidence(root: Path) -> str:
                     grants.append(f"evals/runner.py:{item.lineno}\n> {text.splitlines()[item.lineno - 1].strip()}")
     if len(grants) != 1:
         raise ValueError("cannot establish run_case_cli tool grant")
-    return (grants[0] + f"\n  Readable workspace — evals/runner.py:{links[0].lineno}\n> "
-            + text.splitlines()[links[0].lineno - 1].strip())
+    return grants[0] + workspace
+
+
+def codex_tool_evidence(root: Path, config: dict) -> str:
+    path = root / "evals/codex_files.py"
+    text = path.read_text()
+    definitions = [node for node in ast.parse(text).body if isinstance(node, ast.Assign)
+                   and any(isinstance(target, ast.Name) and target.id == "TOOL_DEFINITIONS"
+                           for target in node.targets)]
+    if len(definitions) != 1:
+        raise ValueError("cannot establish Codex tool grant; review report assumptions")
+    grant = ast.literal_eval(definitions[0].value)
+    if (not isinstance(grant, list) or len(grant) != 3
+            or any(not isinstance(tool, dict) or tool.get("type") != "function"
+                   or not isinstance(tool.get("inputSchema"), dict)
+                   or tool["inputSchema"].get("additionalProperties") is not False for tool in grant)
+            or [tool.get("name") for tool in grant] != ["Read", "Glob", "Grep"]):
+        raise ValueError("Codex tool grant changed; review report assumptions")
+    release = root / "evals/config.release.yaml"
+    config_nodes = dict(source_fields(yaml.compose(release.read_text(), Loader=yaml.SafeLoader)))
+    backend_line = config_nodes[("backend",)].start_mark.line + 1
+    evidence = [f"evals/config.release.yaml:{backend_line}\n> " + release.read_text().splitlines()[backend_line - 1],
+                "  Codex read/search-only grant (declared; runtime inventory requires separate proof):"]
+    evidence.extend(f"evals/codex_files.py:{node.lineno}\n> {text.splitlines()[node.lineno - 1].strip()}"
+                    for node in definitions[0].value.elts)
+    catalog = root / "evals/codex_models.json"
+    catalog_text = catalog.read_text()
+    models = json.loads(catalog_text)["models"]
+    selected = [(index, entry) for index, entry in enumerate(models) if entry["slug"] == config.get("model")]
+    if len(selected) != 1:
+        raise ValueError("cannot establish selected Codex catalogue entry; review report assumptions")
+    index, entry = selected[0]
+    disabled = {"shell_type": "disabled", "apply_patch_tool_type": None,
+                "experimental_supported_tools": [], "supports_search_tool": False,
+                "tool_mode": "direct", "multi_agent_version": "disabled"}
+    catalog_tree = yaml.compose(catalog_text, Loader=yaml.SafeLoader)
+    model_nodes = next(value for key, value in catalog_tree.value if key.value == "models")
+    catalog_nodes = {key.value: value for key, value in model_nodes.value[index].value}
+    for key, value in disabled.items():
+        if key not in entry or type(entry[key]) is not type(value) or entry[key] != value:
+            raise ValueError("Codex catalogue tool capabilities changed; review report assumptions")
+        line = catalog_nodes[key].start_mark.line + 1
+        evidence.append(f"  Restricted catalogue — evals/codex_models.json:{line}\n> "
+                        + catalog_text.splitlines()[line - 1].strip())
+    return "\n".join(evidence)
 
 
 def source_fields(node, prefix=()):

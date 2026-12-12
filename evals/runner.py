@@ -1,16 +1,10 @@
 """
 Eval runner for everyday-causal-skills.
 
-Every case is answered by `claude -p`, which requires an authenticated Claude CLI
-account on this machine and bills to that account. That credential is a hard
-requirement, not an implementation detail: there is no offline path to a measurement,
-and being logged out means zero measurements rather than a degraded score.
-
-An Anthropic-API backend was deliberately not built. Adding one would mean
-reimplementing the tool sandbox `run_case_cli` gets from the CLI (Read/Glob/Grep over
-a workspace with templates/ and references/ linked in), and a version that skipped
-that would silently measure a different environment — the model reports the template
-missing and improvises code instead, with no error anywhere in its response.
+The selected CLI answers and judges each case. The release configuration uses Codex
+with ChatGPT login; historical configurations can retain the Claude CLI path.
+Generation has Read/Glob/Grep over the case workspace, templates and references.
+Judges have no tools. There is no offline path to a model measurement.
 
 Exit: 0 every case measured · 2 at least one case was NOT measured (requeue it)
       · 3 the invocation itself is unusable
@@ -34,7 +28,7 @@ import yaml
 
 from scorer import (FIXTURES_ROOT, JudgeError, l2_rubric, redact_secrets,
                     resolve_backend, score_response, score_l5,
-                    run_subprocess_grouped, reject_symlinks)
+                    run_subprocess_grouped, reject_symlinks, invoke_codex)
 
 
 # Mirrors evals/config.yaml, which is untracked (local config by design).
@@ -249,7 +243,7 @@ def collect_cases(layer: int | None = None, case_name: str | None = None,
 
 
 class SkillError(RuntimeError):
-    """A `claude -p` skill call produced no usable response.
+    """A skill call produced no usable response.
 
     Carries `reason` so the run can be tagged `skill_error` (the call failed) or
     `empty_response` (it succeeded but said nothing).
@@ -334,6 +328,28 @@ def _invalid_run(index: int, reason: str, error: str, tokens: dict | None = None
     return record
 
 
+def invoke_skill_codex(system: str, message: str, config: dict, *, label: str, cwd=None):
+    """Use the existing skill retry policy with the subscription transport."""
+    import codex_backend
+
+    settings = config.get("skill", {})
+    attempts = int(settings.get("max_attempts", 3))
+    backoff = float(settings.get("retry_backoff", 10.0))
+    timeout = int(settings.get("timeout", 450))
+    last = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return invoke_codex(message, config, model=config.get("model", ""), system=system,
+                                cwd=cwd or os.getcwd(), tools=True, timeout=timeout, label=label)
+        except codex_backend.CodexError as error:
+            if error.reason == "timeout":
+                raise SkillError("skill_timeout", f"{label}: {error}") from error
+            last = error
+            if attempt < attempts and backoff:
+                time.sleep(backoff * 2 ** (attempt - 1))
+    raise SkillError("skill_error", f"{label}: giving up after {attempts} attempt(s): {last}")
+
+
 # --- L0: Trigger Tests ---
 
 def run_case_l0(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
@@ -351,6 +367,7 @@ def run_case_l0(case: dict, config: dict, runs: int, debug: bool = False) -> lis
 
     results = []
     for i in range(runs):
+        first_call = len(config.get("_codex_calls", []))
         try:
             scores = score_response(case, "", config, debug)
             results.append({"run": i + 1, "scores": scores, "tokens": {"input": 0, "output": 0}})
@@ -358,10 +375,13 @@ def run_case_l0(case: dict, config: dict, runs: int, debug: bool = False) -> lis
             results.append(_invalid_run(i, e.reason, str(e)))
         except Exception as e:
             results.append(_invalid_run(i, "run_error", str(e)))
+        finally:
+            if resolve_backend(config) == "codex-cli":
+                results[-1]["codex_calls"] = config.get("_codex_calls", [])[first_call:]
     return results
 
 
-# --- Backend: Claude Code CLI (`claude -p`) ---
+# --- Subscription CLI generation ---
 
 _SANDBOX_LINK_DIRS = ("templates", "references")
 
@@ -436,7 +456,7 @@ def case_workspace(case: dict, *, asset_root: Path = Path(".")) -> Iterator[str]
 
 
 def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
-    """Run eval case via `claude -p` — bills to Claude Code subscription."""
+    """Run an eval case through the selected subscription CLI."""
     skill_content = load_skill(case["skill"])
     refs = case.get("references", [])
     ref_content = load_references(refs)
@@ -457,20 +477,25 @@ def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> li
     results = []
     for i in range(runs):
         text = ""
+        first_call = len(config.get("_codex_calls", []))
         try:
             with case_workspace(case) as workdir:
-                text, usage = invoke_skill_cli(
-                    [
-                        "claude", "-p", case["user_message"],
-                        "--system-prompt-file", sys_file.name,
-                        "--model", model,
-                        "--output-format", "json",
-                        "--tools", "Read,Glob,Grep",
-                        "--dangerously-skip-permissions",
-                        "--no-session-persistence",
-                        "--setting-sources", "local",
-                    ],
-                    config, label=case["name"], cwd=workdir)
+                if resolve_backend(config) == "codex-cli":
+                    text, usage = invoke_skill_codex(system, case["user_message"], config,
+                                                     label=case["name"], cwd=workdir)
+                else:
+                    text, usage = invoke_skill_cli(
+                        [
+                            "claude", "-p", case["user_message"],
+                            "--system-prompt-file", sys_file.name,
+                            "--model", model,
+                            "--output-format", "json",
+                            "--tools", "Read,Glob,Grep",
+                            "--dangerously-skip-permissions",
+                            "--no-session-persistence",
+                            "--setting-sources", "local",
+                        ],
+                        config, label=case["name"], cwd=workdir)
 
             scores = score_response(case, text, config, debug=debug)
             results.append({
@@ -489,6 +514,9 @@ def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> li
             results.append(_invalid_run(i, e.reason, str(e), response=text))
         except Exception as e:
             results.append(_invalid_run(i, "run_error", str(e), response=text))
+        finally:
+            if resolve_backend(config) == "codex-cli":
+                results[-1]["codex_calls"] = config.get("_codex_calls", [])[first_call:]
 
     os.unlink(sys_file.name)
     return results
@@ -499,6 +527,9 @@ def _invoke_l5_step(case: dict, step: dict, message: str, config: dict, model: s
     skill = load_skill(step["skill"])
     references = load_references(step.get("references", case.get("references", [])))
     system = f"{skill}\n\n{references}" if references else skill
+
+    if resolve_backend(config) == "codex-cli":
+        return invoke_skill_codex(system, message, config, label=f"{case['name']} step {number}", cwd=cwd)
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as system_file:
         system_file.write(system)
@@ -524,6 +555,7 @@ def _run_l5_chain(case: dict, config: dict, model: str, index: int, debug: bool)
     outputs: list[str] = []
     handoffs: dict[str, str] = {}
     tokens = {"input": 0, "output": 0}
+    first_call = len(config.get("_codex_calls", []))
     failure = None
     try:
         with case_workspace(case) as workdir:
@@ -553,13 +585,15 @@ def _run_l5_chain(case: dict, config: dict, model: str, index: int, debug: bool)
     record["response"] = "\n\n".join(
         f"--- Step {number} ---\n{text}" for number, text in enumerate(outputs, start=1))
     record["tokens"] = tokens
+    if resolve_backend(config) == "codex-cli":
+        record["codex_calls"] = config.get("_codex_calls", [])[first_call:]
     if failure:
         return _invalid_run(index, *failure, **record)
     return {"run": index + 1, **record, "scores": scores}
 
 
 def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) -> list[dict]:
-    """Run a declared L5 skill workflow via `claude -p`."""
+    """Run a declared L5 skill workflow through the selected CLI."""
 
     steps = case["steps"]
     model_map = {
@@ -580,6 +614,7 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
     # Keep the historical two-step workspace (the checkout cwd) for comparable runs.
     results = []
     for i in range(runs):
+        first_call = len(config.get("_codex_calls", []))
         try:
             step1 = steps[0]
             step1_text, usage1 = _invoke_l5_step(case, step1, step1["scenario"], config, model, 1)
@@ -621,6 +656,9 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
         except Exception as e:
             results.append(_invalid_run(i, "run_error", str(e),
                                         step1_response="", step2_response=""))
+        finally:
+            if resolve_backend(config) == "codex-cli":
+                results[-1]["codex_calls"] = config.get("_codex_calls", [])[first_call:]
     return results
 
 

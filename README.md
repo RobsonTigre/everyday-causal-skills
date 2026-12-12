@@ -260,7 +260,13 @@ This plugin helps you think through causal problems step by step, but it does no
 
 ## Preparing quality evaluations
 
-Before approving a paid quality evaluation, run `python evals/feasibility_report.py`
+Release evaluations use Codex CLI signed in with your ChatGPT subscription for both
+answers and grading. No Claude subscription or API key is required for this path.
+Run `codex login status`, then follow the [evaluation setup](evals/README.md#what-a-measurement-needs).
+ChatGPT Codex allowance and rate limits apply; the release uses the explicit model
+and reasoning effort in `evals/config.release.yaml`.
+
+Before approving a live quality evaluation, run `python evals/feasibility_report.py`
 for an offline advisory report of the 37 Layer 4 cases. It makes no model calls and
 does not change evaluation or release decisions. See the [report instructions](evals/README.md#offline-advisory-feasibility-report).
 

@@ -14,27 +14,44 @@ future dependency loses 3.12 wheels; `pycausalarima` requires ≥ 3.10 in any ca
 
 ## What a measurement needs
 
-Release sweeps use `claude -p`, so **a sweep requires an authenticated Claude
-CLI account on this machine** and bills to that account. A live measurement needs a
-model call. The harness never starts an interactive login.
+Release sweeps use **Codex CLI 0.177.1 signed in with ChatGPT** for both answers and
+grading. The tracked `evals/config.release.yaml` selects `backend: codex-cli`, model
+`gpt-6.1-sol` and reasoning effort `high` for both roles. This uses the ChatGPT account's
+Codex allowance, not API-key billing. Availability, rate limits and elapsed time still
+need a live diagnostic. The harness never starts an interactive login or changes provider.
 
-Being logged out is not a quality result. Preflight refuses to dispatch, exits **3**,
-and says so: *0 cases were measured. This is NOT a FAIL and NOT a PASS.* The ledger is
-still written, so once you log in you resume with `--resume` instead of starting over.
+```bash
+codex --version
+codex login status
+codex login                 # only if status does not report ChatGPT login
+```
 
-This dependency is recorded in every ledger and verdict as `backend: cli`. That field
-exists because the harness previously relied on the login without naming it anywhere,
-which is why a credential problem used to surface as an unexplained `claude -p exited
-1`. A ledger written before the field existed stays readable and can still be
-recompiled, but cannot be resumed.
+The transport uses a private temporary configuration with no personal instructions,
+skills or MCP servers. It links the existing file-backed `auth.json` and `auth.lock`
+so Codex handles normal account refresh; tokens are not copied into evaluation artifacts.
+Inherited API/provider/base-URL overrides are refused. Generation gets only host-executed
+`Read`, `Glob` and `Grep`, confined to the case workspace and linked templates/references.
+Judges and canaries get no tools. Generated Layer 3 analysis still runs locally through
+the existing scorer. Every answer and judgment uses a fresh ephemeral thread; raw
+protocol events, tool calls, IDs and cumulative tokens are saved in each run's
+`codex_calls`. A malformed/incomplete turn or unsupported tool is unmeasured.
 
-`backend: cli` is the only implemented value; a config asking for anything else is
-refused rather than quietly served by the CLI. An Anthropic-API backend was
-deliberately not built — it would have to reimplement the tool sandbox the CLI gives
-`run_case_cli` (Read/Glob/Grep over a workspace with `templates/` and `references/`
-linked in), and a version that skipped that would silently measure a different
-environment: the model reports the template missing and improvises code instead, with
-no error anywhere in its response.
+The nine historical two-step Layer 5 workflows retain the checkout as their readable
+workspace, including prior results and other checkout files. The three-step report
+workflow and ordinary cases use isolated case workspaces. This inherited exposure
+must be considered when interpreting those two-step results.
+
+Being logged out is not a quality result. Codex account/configuration checks exit **3**
+before creating a new measurement directory. If a later preflight fails, an existing
+ledger can be resumed only while its full fingerprint still matches. Backend, explicit
+models, effort, CLI, frozen catalogue and tool policy are measurement provenance.
+**Start a fresh Codex sweep; do not resume the old Claude ledger.** Preserve old results
+as historical evidence. Changed code needs a newly committed, clean release candidate.
+
+Legacy `backend: cli` configurations still use Claude; an absent backend retains that
+legacy behavior. Claude login is unnecessary for a Codex sweep. Old results remain
+readable and can be recompiled locally without account access. Unsupported backends
+are refused. The separate IV pilot below is not the full release runner.
 
 ## Setup
 
@@ -65,7 +82,9 @@ EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -m pytest -q -p no:cachepro
 Compare test IDs and failure causes before and after a change using the same
 checkout setup. Keep any missing-dependency failures visible in the comparison.
 The workspace tests check that a local child process receives the expected files.
-Actual model discovery and reads require tool events from a live diagnostic.
+Fake-protocol tests verify dispatch and error handling. A local synthetic provider can
+check the installed binary's effective tool inventory without a model call; actual
+model discovery and reads still require tool events from an approved live diagnostic.
 
 ## Measuring cases
 
@@ -162,7 +181,7 @@ unaffected by any of the above.
 
 ## Offline advisory feasibility report
 
-Before requesting approval for a paid quality evaluation, generate this report
+Before requesting approval for a subscription-backed quality evaluation, generate this report
 from the repository root with the Python interpreter used for the eval environment:
 
 ```bash
@@ -171,7 +190,7 @@ python evals/feasibility_report.py > /tmp/eval-feasibility-report.txt
 
 This separate command makes no model calls, executes no analysis, and changes no
 cases, scores, selection, warnings, or release gates. Review its findings with the
-paid-run approval packet; generating it does not authorize or start an evaluation.
+live-run approval packet; generating it does not authorize or start an evaluation.
 It inventories all 37 Layer 4 single-response quality cases. The other 150 cases
 are outside its initial assessment and remain available to their existing runners.
 

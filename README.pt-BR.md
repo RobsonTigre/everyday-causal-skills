@@ -260,7 +260,13 @@ Este plugin ajuda você a pensar em problemas causais passo a passo, mas não su
 
 ## Preparação das avaliações de qualidade
 
-Antes de aprovar uma avaliação de qualidade paga, execute `python evals/feasibility_report.py`
+As avaliações de lançamento usam o Codex CLI conectado à sua assinatura do ChatGPT
+para gerar e avaliar respostas. Esse fluxo não exige assinatura do Claude nem chave de API.
+Execute `codex login status` e siga a [configuração das avaliações](evals/README.md#what-a-measurement-needs).
+Aplicam-se os limites de uso do Codex no ChatGPT; o lançamento usa o modelo e o nível
+de raciocínio definidos em `evals/config.release.yaml`.
+
+Antes de aprovar uma avaliação de qualidade com chamadas a modelos, execute `python evals/feasibility_report.py`
 para gerar um relatório consultivo offline dos 37 casos da Camada 4. O comando não faz chamadas
 a modelos nem altera decisões de avaliação ou lançamento. Veja as [instruções do relatório](evals/README.md#offline-advisory-feasibility-report).
 

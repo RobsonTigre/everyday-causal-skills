@@ -1,0 +1,173 @@
+"""Verify subscription-backed evaluation through existing release interfaces."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner
+import scorer
+import sweep
+from test_codex_transport import codex_runtime as codex_runtime  # noqa: PLC0414 - pytest fixture re-export
+from test_sweep import _ledger, compile_verdict
+
+
+def test_missing_codex_is_named_before_any_provider_call(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    problems = sweep.backend_availability("codex-cli")
+    assert problems and "codex" in " ".join(problems).lower()
+
+
+def test_codex_generation_and_judging_use_the_subscription_transport(codex_runtime, monkeypatch):
+    def reject_claude(*_args, **_kwargs):
+        raise AssertionError("Codex configuration dispatched a Claude model call")
+
+    monkeypatch.setattr(runner, "run_subprocess_grouped", reject_claude)
+    monkeypatch.setattr(scorer, "run_subprocess_grouped", reject_claude)
+    case = {"name": "subscription", "layer": 1, "skill": "causal-planner",
+            "user_message": "Which method should I use?",
+            "expected": {"rubric": ["Does it give useful guidance?"]}}
+    records = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert records[0].get("invalid") is None, records
+    assert records[0]["response"] == "Synthetic response"
+    assert records[0]["tokens"] == {"input": 12, "output": 7}
+    calls = records[0]["codex_calls"]
+    assert len(calls) == 2
+    assert len({call["thread_id"] for call in calls}) == 2
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    starts = [item["params"] for item in requests if item.get("method") == "thread/start"]
+    assert [[tool["name"] for tool in start["dynamicTools"]] for start in starts] == [["Read", "Glob", "Grep"], []]
+    turns = [item["params"] for item in requests if item.get("method") == "turn/start"]
+    assert "Synthetic response" in turns[1]["input"][0]["text"]
+    assert turns[1]["outputSchema"]["properties"]["answers"]["minItems"] == 1
+
+
+def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime, monkeypatch):
+    def reject_claude(*_args, **_kwargs):
+        raise AssertionError("Codex trigger grading dispatched Claude")
+
+    monkeypatch.setattr(scorer, "run_subprocess_grouped", reject_claude)
+    codex_runtime["scenario"].write_text(json.dumps({"reply": "YES"}))
+    case = {"name": "trigger", "layer": 0, "skill": "causal-planner",
+            "user_message": "Help me plan causal analysis", "expected": {"should_trigger": True}}
+    records = runner.run_case_l0(case, codex_runtime["config"], 1)
+    assert records[0].get("invalid") is None, records
+    assert records[0]["scores"]["correct"] is True
+    assert len(records[0]["codex_calls"]) == 1
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    assert next(item for item in requests if item.get("method") == "thread/start")["params"]["dynamicTools"] == []
+    prompt = next(item for item in requests if item.get("method") == "turn/start")["params"]["input"][0]["text"]
+    assert "Claude's skill-loading" not in prompt
+
+
+@pytest.mark.parametrize("name,steps", [("workflow_planner_to_did", 2), ("workflow_auditor_to_report", 3)])
+def test_workflow_handoffs_and_judging_use_codex(codex_runtime, monkeypatch, name, steps):
+    def reject_claude(*_args, **_kwargs):
+        raise AssertionError("Codex workflow dispatched a Claude call")
+
+    monkeypatch.setattr(runner, "run_subprocess_grouped", reject_claude)
+    monkeypatch.setattr(scorer, "run_subprocess_grouped", reject_claude)
+    case = runner.load_case(f"evals/cases/layer5/{name}.yaml")
+    records = runner.run_case_l5_cli(case, codex_runtime["config"], 1)
+    assert records[0].get("invalid") is None, records
+    assert all(records[0][f"step{n}_response"] == "Synthetic response" for n in range(1, steps + 1))
+    calls = records[0]["codex_calls"]
+    assert len(calls) == steps + 1
+    assert len({call["thread_id"] for call in calls}) == len(calls)
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    turns = [item["params"] for item in requests if item.get("method") == "turn/start"]
+    assert "Synthetic response" in turns[1]["input"][0]["text"]
+    assert "Synthetic response" in turns[-1]["input"][0]["text"]
+    starts = [item["params"] for item in requests if item.get("method") == "thread/start"]
+    assert [len(item["dynamicTools"]) for item in starts] == [3] * steps + [0]
+
+
+def test_skill_canary_uses_codex_without_tools(codex_runtime, monkeypatch):
+    def reject_claude(*_args, **_kwargs):
+        raise AssertionError("Codex canary dispatched a Claude subprocess")
+
+    monkeypatch.setattr(sweep.subprocess, "run", reject_claude)
+    sweep.canary_skill(codex_runtime["config"])
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    start = next(item for item in requests if item.get("method") == "thread/start")
+    assert start["params"]["dynamicTools"] == []
+    assert "Reply with exactly: OK" in next(item for item in requests if item.get("method") == "turn/start")["params"]["input"][0]["text"]
+
+
+def test_static_preflight_refuses_api_auth_before_a_model_session(codex_runtime):
+    codex_runtime["scenario"].write_text(json.dumps({"login": "Logged in using an API key"}))
+    problems = sweep.backend_availability("codex-cli")
+    assert problems and "ChatGPT" in " ".join(problems)
+    assert not codex_runtime["log"].exists()
+
+
+def test_codex_fingerprint_binds_model_effort_cli_and_capabilities(codex_runtime):
+    legacy_probe = codex_runtime["runtime"] / "legacy-probe.txt"
+    legacy = codex_runtime["runtime"] / "claude"
+    legacy.write_text(f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(legacy_probe)!r}).write_text('called')\n")
+    legacy.chmod(0o755)
+    config = {**codex_runtime["config"], "reasoning_effort": "high"}
+    fingerprint = sweep.build_fingerprint(config, ["evals/cases/layer4/iv_pedagogy_clean.yaml"],
+                                          "evals/config.release.yaml", "codex-cli")
+    assert fingerprint["codex_cli"] == "0.177.1"
+    assert fingerprint["claude_cli"] is None
+    assert fingerprint["reasoning_effort"] == "high"
+    assert fingerprint["codex_catalog_sha256"] == hashlib.sha256(Path("evals/codex_models.json").read_bytes()).hexdigest()
+    assert len(fingerprint["codex_tool_policy_sha256"]) == 64
+    assert not legacy_probe.exists()
+    for key in ("codex_cli", "reasoning_effort", "codex_catalog_sha256", "codex_tool_policy_sha256"):
+        assert key in sweep.fingerprint_mismatch(fingerprint, {**fingerprint, key: "changed"})
+
+
+def test_sweep_refuses_bad_subscription_before_creating_measurement_files(codex_runtime, monkeypatch, capsys):
+    codex_runtime["scenario"].write_text(json.dumps({"login": "Logged in using an API key"}))
+    original_mkdir = Path.mkdir
+
+    def no_sweep_output(path, *args, **kwargs):
+        assert not path.name.startswith("sweep-"), "measurement output was created before account validation"
+        return original_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", no_sweep_output)
+    monkeypatch.setattr(sys, "argv", ["sweep.py", "--cases", "iv_pedagogy_clean", "--runs", "1",
+                                      "--config", "evals/config.release.yaml", "--skip-preflight"])
+    assert sweep.main() == 3
+    assert "ChatGPT" in capsys.readouterr().out
+    assert not codex_runtime["log"].exists()
+
+
+def test_codex_verdict_names_its_cli_and_reasoning_effort():
+    ledger = _ledger({})
+    ledger["fingerprint"].update(backend="codex-cli", claude_cli=None,
+                                  codex_cli="0.177.1", reasoning_effort="high")
+    report = sweep.render_verdict_md(compile_verdict(ledger))
+    assert "**Backend**: codex-cli · Codex CLI 0.177.1 · reasoning high" in report
+
+
+@pytest.mark.parametrize("reply", ['{"answers":[1]}', '{"answers":[true],"extra":true}',
+                                  '{"answers":[]}', 'not JSON'])
+def test_malformed_codex_grading_preserves_the_answer_as_unmeasured(codex_runtime, reply):
+    codex_runtime["scenario"].write_text(json.dumps({"schema_reply": reply}))
+    case = {"name": "malformed", "layer": 1, "skill": "causal-planner",
+            "user_message": "Which method should I use?",
+            "expected": {"rubric": ["Does it give useful guidance?"]}}
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert record["invalid"] == "malformed_response"
+    assert record["response"] == "Synthetic response"
+    assert len(record["codex_calls"]) == 2
+    assert record["codex_calls"][1]["text"] == reply
+
+
+def test_sweep_refuses_extending_a_claude_ledger_with_codex(codex_runtime, tmp_path, monkeypatch, capsys):
+    old = sweep.new_ledger("old-claude", ["evals/cases/layer4/iv_pedagogy_clean.yaml"],
+                          1, {"backend": "cli", "model": "old"}, 0, "evals/config.release.yaml", "cli")
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(old))
+    before = path.read_bytes()
+    monkeypatch.setattr(sys, "argv", ["sweep.py", "--resume", str(path),
+                                      "--config", "evals/config.release.yaml", "--skip-preflight"])
+    assert sweep.main() == 3
+    assert "one transport" in capsys.readouterr().out
+    assert path.read_bytes() == before
+    assert not codex_runtime["log"].exists()

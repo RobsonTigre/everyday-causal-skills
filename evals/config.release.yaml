@@ -17,37 +17,26 @@
 # Retry knobs are stated explicitly. They were previously inherited from code defaults,
 # which meant the retry behaviour of a release run was undeclared.
 
-# What answers the cases. `cli` means `claude -p`, which needs an authenticated Claude
-# CLI account on this machine and bills to that account.
+# Codex uses this machine's ChatGPT sign-in for generation and judging. The transport
+# exposes only host-provided Read/Glob/Grep callbacks to generation and no tools to
+# judges/canaries; generated Layer 3 analysis still runs through the existing scorer.
+# Account allowance applies; this is not OpenAI API-key billing. The legacy `cli`
+# backend remains available for historical Claude configurations but is not selected.
 #
-# Stated rather than assumed. The harness depended on that login without naming it
-# anywhere — not here, not in the results, not in the error a logged-out CLI produced —
-# so a credential problem surfaced as an unexplained `claude -p exited 1`. It is now
-# recorded in the measurement fingerprint, which also means a ledger from before this
-# was recorded is not resumable under the current harness (still readable, still
-# --recompile-able; just not material to top up).
-#
-# `cli` is the only implemented value. An Anthropic-API backend was deliberately not
-# built: it would have to reimplement the tool sandbox the CLI provides, and a version
-# that skipped that would silently measure a different environment.
-backend: cli
+# A provider change requires a new measurement. Do not resume the old Claude ledger
+# under Codex; backend, model, CLI version and capability hashes are fingerprinted.
+backend: codex-cli
 
-# MUST be a scalar string. runner.py does
-#   model_map.get(config.get("model", ""), ...)
-# so a nested mapping raises TypeError: unhashable type: 'dict'. The fingerprint records
-# the requested value and the alias actually invoked (`model`, `model_alias_invoked`) —
-# that is where provenance belongs, not here.
-#
-# KNOWN GAP: the identity of the model that actually *served* each request is not
-# captured. The CLI does not report it on the text output path, so the fingerprint proves
-# what was asked for, not what answered.
-model: claude-sonnet-5-5
+# Explicit requested identity, also checked against the Codex thread response.
+# This records the service's reported model, not an independently verified server weight.
+model: gpt-6.1-sol
+reasoning_effort: high
 
 judge:
-  model: claude-sonnet-5-5
+  model: gpt-6.1-sol
   max_attempts: 3        # scorer.py:56
   retry_backoff: 5.0     # scorer.py:57 — exponential
-  timeout: 120            # scorer.py — per claude -p judge call; a timeout is
+  timeout: 120            # scorer.py — per judge call; a timeout is
                            # terminal (not retried), see _with_judge_retries
   l0_timeout: 30           # scorer.py — separate, shorter timeout for the L0
                            # trigger judge (a YES/NO reply, not a full rubric)
@@ -55,16 +44,11 @@ judge:
 skill:
   max_attempts: 3        # runner.py:195 — rate limiting shows up as a nonzero exit
   retry_backoff: 10.0    # runner.py:196 — with empty stderr
-  timeout: 450             # runner.py — per claude -p skill call; a timeout is
+  timeout: 450             # runner.py — per skill call; a timeout is
                            # terminal (not retried), see invoke_skill_cli.
-                           # MEASURED: single-worker, uncontended calibration of
-                           # the two /causal-auditor cases that stalled the prior
-                           # sweep — auditor_subtle_flaw 113s, auditor_thorough
-                           # _analysis 168s. 450s is ~2.7x the slower measured
-                           # case; kept unchanged rather than inflated without
-                           # further evidence. Revisit if a real (concurrent,
-                           # 3-worker) sweep shows contention pushes calls
-                           # past this.
+                           # Retained from the prior release policy. Earlier Claude
+                           # timings do not establish Codex performance; the new
+                           # three-worker diagnostic must measure that separately.
 
 # Mirrors runner.DEFAULT_THRESHOLDS, which is the committed contract; case_gate() falls
 # back to it per-key, so this block only needs to restate what it wants to pin.

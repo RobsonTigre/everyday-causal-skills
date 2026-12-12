@@ -2,10 +2,9 @@
 Scorer for everyday-causal-skills eval outputs.
 Parses model responses and scores against expected outcomes.
 
-Judge calls go through `claude -p`, which requires an authenticated Claude CLI account
-on this machine. That is a real credential and the harness cannot create it: there is
-no offline path to a measurement, and a logged-out CLI means zero measurements rather
-than a degraded score. See evals/README.md.
+Judge calls use the configured subscription CLI: Codex with ChatGPT login for the
+release configuration, or the legacy Claude CLI for historical configurations.
+A logged-out CLI means zero measurements rather than a degraded score. See evals/README.md.
 """
 from __future__ import annotations
 
@@ -135,7 +134,7 @@ _JUDGE_SCHEMA = json.dumps({
 
 # --- Backend ---
 #
-# One backend, named rather than assumed. The harness previously depended on an
+# The backend is named rather than assumed. The harness previously depended on an
 # authenticated `claude -p` without saying so anywhere — not in the config, not in the
 # results, not in the error a logged-out CLI produced. Naming it costs nothing and
 # means a result can state what measured it.
@@ -143,7 +142,7 @@ _JUDGE_SCHEMA = json.dumps({
 # Defined here, not in runner.py, because runner and sweep both import scorer and
 # scorer imports neither.
 
-BACKENDS = ("cli",)
+BACKENDS = ("cli", "codex-cli")
 
 
 class BackendError(ValueError):
@@ -153,11 +152,8 @@ class BackendError(ValueError):
 def resolve_backend(config: dict | None) -> str:
     """Which transport measures this run.
 
-    There is one, so an absent `backend:` resolves to it rather than being an error —
-    with a single option there is nothing to guess wrong. A backend the harness does
-    not implement is refused loudly, because the failure to catch would be someone
-    writing `backend: api`, expecting API billing, and silently getting CLI calls on
-    their subscription instead.
+    Absent `backend:` retains the legacy Claude behavior for old configurations.
+    Codex is selected explicitly. Unsupported values never fall back to another account.
     """
     declared = (config or {}).get("backend")
     if declared is None:
@@ -165,9 +161,8 @@ def resolve_backend(config: dict | None) -> str:
     if declared not in BACKENDS:
         raise BackendError(
             f"config declares backend: {declared!r}, which this harness does not "
-            f"implement. Supported: {', '.join(BACKENDS)}. An Anthropic-API backend "
-            f"was deliberately not built — evaluations run on the Claude CLI and bill "
-            f"to that account.")
+            f"implement. Supported: {', '.join(BACKENDS)}. Both use their selected "
+            f"CLI account; API-key billing was deliberately not built.")
     return declared
 
 
@@ -221,6 +216,26 @@ def _with_judge_retries(attempt_fn, config: dict | None, label: str):
                      reason=last_err.reason if last_err else "judge_error")
 
 
+def invoke_codex(prompt: str, config: dict, *, model: str, system: str = "",
+                 cwd=None, tools: bool = False, schema: dict | None = None,
+                 timeout: float = 120, label: str = "JUDGE") -> tuple[str, dict]:
+    """Keep one subscription session's evidence beside its existing run record."""
+    import codex_backend
+
+    try:
+        record = codex_backend.invoke(
+            prompt, model=model, effort=config.get("reasoning_effort", "high"),
+            system=system, cwd=cwd, tools=tools, schema=schema, timeout=timeout,
+            stop_process=_terminate_group)
+    except codex_backend.CodexError as error:
+        config.setdefault("_codex_calls", []).append(
+            {"label": label, "invalid": error.reason, "error": redact_secrets(str(error)),
+             **error.evidence})
+        raise
+    config.setdefault("_codex_calls", []).append({"label": label, **record})
+    return record["text"], record["usage"]
+
+
 def _call_judge_once(prompt: str, num_questions: int, config: dict | None = None,
                      debug: bool = False, label: str = "JUDGE") -> list[bool]:
     """One judge call. Raises JudgeError unless it yields exactly num_questions answers."""
@@ -228,6 +243,30 @@ def _call_judge_once(prompt: str, num_questions: int, config: dict | None = None
     judge_model_raw = judge_config.get("model", "claude-sonnet-4-20250514")
     model = _MODEL_MAP.get(judge_model_raw, judge_model_raw)
     timeout = int(judge_config.get("timeout", 120))
+
+    if resolve_backend(config) == "codex-cli":
+        import codex_backend
+
+        schema = json.loads(_JUDGE_SCHEMA)
+        schema["additionalProperties"] = False
+        schema["properties"]["answers"].update(minItems=num_questions, maxItems=num_questions)
+        try:
+            text, _ = invoke_codex(prompt, config, model=judge_config.get("model", config.get("model", "")),
+                                   schema=schema, timeout=timeout, label=label)
+        except codex_backend.CodexError as error:
+            raise JudgeError(f"{label}: {error}", reason="judge_timeout" if error.reason == "timeout"
+                             else "malformed_response" if error.reason == "malformed_response"
+                             else "judge_error") from error
+        try:
+            payload = json.loads(text)
+        except (ValueError, TypeError) as error:
+            raise JudgeError(f"{label}: malformed Codex judgment", reason="malformed_response") from error
+        if (not isinstance(payload, dict) or set(payload) != {"answers"}
+                or not isinstance(payload["answers"], list) or len(payload["answers"]) != num_questions
+                or any(type(answer) is not bool for answer in payload["answers"])):
+            raise JudgeError(f"{label}: expected exactly {num_questions} JSON booleans",
+                             reason="malformed_response")
+        return payload["answers"]
 
     try:
         proc = run_subprocess_grouped(
@@ -293,9 +332,9 @@ def _call_judge_once(prompt: str, num_questions: int, config: dict | None = None
 
 def _call_judge(prompt: str, num_questions: int, config: dict | None = None,
                 debug: bool = False, label: str = "JUDGE") -> list[bool]:
-    """Call claude -p as a structured-output judge and return one boolean per question.
+    """Call the selected CLI judge and return one boolean per question.
 
-    Needs an authenticated Claude CLI account; a logged-out CLI exits nonzero here.
+    Needs the selected CLI's authenticated account; no fallback provider is used.
     Raises JudgeError if a valid, complete set of answers cannot be obtained within
     the retry budget.
     """
@@ -306,7 +345,7 @@ def _call_judge(prompt: str, num_questions: int, config: dict | None = None,
 
 def _score_layer0(description: str, user_message: str, expected: dict,
                   config: dict | None = None, debug: bool = False) -> dict:
-    """Score L0 trigger test: would Claude load this skill for this user message?"""
+    """Score L0 trigger test: should this skill load for this user message?"""
     prompt = f"""You are Claude's skill-loading system. Given a skill description and a user message, decide if this skill should be loaded.
 
 Skill description: {description}
@@ -321,6 +360,21 @@ Would you load this skill for this user message? Answer with exactly YES or NO, 
     timeout = int(judge_config.get("l0_timeout", 30))
 
     def attempt():
+        if resolve_backend(config) == "codex-cli":
+            import codex_backend
+
+            try:
+                reply, _ = invoke_codex(prompt.replace("Claude's", "the agent's", 1), config,
+                                         model=judge_config.get("model", config.get("model", "")),
+                                         timeout=timeout, label="L0 JUDGE")
+            except codex_backend.CodexError as error:
+                raise JudgeError(f"L0 JUDGE: {error}", reason="judge_timeout" if error.reason == "timeout"
+                                 else "malformed_response" if error.reason == "malformed_response"
+                                 else "judge_error") from error
+            text = reply.strip().upper()
+            if text not in {"YES", "NO"}:
+                raise JudgeError("L0 JUDGE: expected exactly YES or NO", reason="malformed_response")
+            return text, text == "YES"
         try:
             result = run_subprocess_grouped(
                 [
