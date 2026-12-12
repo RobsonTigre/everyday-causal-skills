@@ -159,3 +159,66 @@ specifically that `causalimpact` resolves to `pycausalimpact`.
 
 R's `CausalImpact` (Google/Brodersen) is a separate, correct implementation and is
 unaffected by any of the above.
+
+## Offline advisory feasibility report
+
+Before requesting approval for a paid quality evaluation, generate this report
+from the repository root with the Python interpreter used for the eval environment:
+
+```bash
+python evals/feasibility_report.py > /tmp/eval-feasibility-report.txt
+```
+
+This separate command makes no model calls, executes no analysis, and changes no
+cases, scores, selection, warnings, or release gates. Review its findings with the
+paid-run approval packet; generating it does not authorize or start an evaluation.
+It inventories all 37 Layer 4 single-response quality cases. The other 150 cases
+are outside its initial assessment and remain available to their existing runners.
+
+The report quotes supported demands for new computation or actual file creation
+against the tool grant in `run_case_cli`. It considers prompt-provided numerical
+results, appended case references, explicitly named files under the tool-readable
+`references/` and `templates/` directories, and staged textual artifact inputs.
+It respects unexecuted-code and deferred-rendering fallbacks. A dataset declaration
+is not evidence that the full dataset is tool-readable: the runner injects a sample
+and column types, while its workspace excludes `evals/`.
+
+These are conservative checks for explicit wording, not an understanding of
+arbitrary prose, indirect references, binary artifacts, or scientific correctness.
+Ambiguous outputs and possible supplied results receive uncertainty notes. No
+finding certifies feasibility, correctness, or a passing answer. Conversation-stage
+checks are described below.
+
+Exit status `0` means reporting completed, including when advisory findings exist.
+Status `2` means an operational problem prevented a reliable report, such as a
+missing case/asset or a changed runner tool/workspace contract. The command prints
+that error to stderr instead of emitting a partial success report. For controlled
+repo-shaped inputs, use `--repo-root PATH`; the supplied root must also contain
+`evals/runner.py` so the report can inspect the actual tool grant.
+
+
+### Conversation-stage checks
+
+The report also reviews conversation-stage requirements. It compares explicit
+final/completed-output grading wording with instructions
+to wait for a user's answer. A suspected stage conflict requires a linked output,
+a named input, and explicit evidence that the input is still missing. The finding
+quotes the grading expectation, pause instruction, and missing-input evidence.
+Headings and question lists alone do not establish a conflict.
+
+These checks consider the prompt, skill, appended references, readable references
+named by the prompt or skill, and staged textual artifacts. Supplied answers can
+satisfy intake questions. Explicit report-now direct mode and unavailable-audience
+bounded-draft fallbacks are supported; unrelated plotting fallbacks do not remove
+an intake pause. Contradictory answers, conditional waits, unspecified inputs, or
+unclear links to the graded output receive uncertainty notes rather than a verdict.
+
+This remains a bounded English heuristic. Named input cues currently cover audience,
+language, outcome, treatment, and method; downstream cues cover explicit final or
+completed reports, analyses, plans, estimates, verdicts, recommendations, outputs,
+and all nine sections. Other wording and more complex mode conditions may be missed
+or need human interpretation. Quotes from decoded inline, quoted, or folded prompt
+scalars point to the scalar's source line; literal block prompts and readable text
+use content-line locations. No warning count establishes semantic coverage or
+certifies that a case can pass. The advisory status and paid-run approval workflow
+above are unchanged.

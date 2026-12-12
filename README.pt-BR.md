@@ -257,3 +257,13 @@ Este plugin ajuda você a pensar em problemas causais passo a passo, mas não su
 - [ ] **`/causal-news`**: resumos de artigos recentes de inferência causal
 - [ ] **Fundamentar skills em referências seminais**: vincular cada skill às suas referências seminais com resultados-chave e premissas
 - [ ] **Otimização de tokens**: comprimir arquivos SKILL.md para reduzir custo de tokens sem perder precisão
+
+## Preparação das avaliações de qualidade
+
+Antes de aprovar uma avaliação de qualidade paga, execute `python evals/feasibility_report.py`
+para gerar um relatório consultivo offline dos 37 casos da Camada 4. O comando não faz chamadas
+a modelos nem altera decisões de avaliação ou lançamento. Veja as [instruções do relatório](evals/README.md#offline-advisory-feasibility-report).
+
+O relatório também compara pausas explícitas da conversa com a cobrança de uma
+resposta final, considerando respostas já fornecidas e modos diretos ou alternativos
+suportados. Relações incertas ficam como notas para revisão; o relatório não certifica viabilidade.

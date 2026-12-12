@@ -257,3 +257,13 @@ This plugin helps you think through causal problems step by step, but it does no
 - [ ] **`/causal-news`**: summaries of recent causal inference papers
 - [ ] **Ground skills in seminal references**: link each skill to its foundational references with key results and assumptions
 - [ ] **Token optimization**: compress SKILL.md files to reduce token cost without losing precision
+
+## Preparing quality evaluations
+
+Before approving a paid quality evaluation, run `python evals/feasibility_report.py`
+for an offline advisory report of the 37 Layer 4 cases. It makes no model calls and
+does not change evaluation or release decisions. See the [report instructions](evals/README.md#offline-advisory-feasibility-report).
+
+The report also reviews explicit conversation-stage pauses against final-output
+grading, considering supplied answers and supported direct or fallback modes.
+Unclear relationships remain review notes; the report does not certify feasibility.
