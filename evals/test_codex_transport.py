@@ -72,6 +72,12 @@ def codex_runtime(tmp_path, monkeypatch):
         assert initial["method"] == "initialize"
         send({"id": initial["id"], "result": {"userAgent": "fixture"}})
         assert receive()["method"] == "initialized"
+        send({"method": "remoteControl/status/changed", "params": {
+            "status": scenario.get("remote_control_status", "disabled"),
+            "serverName": "offline-fixture", "installationId": "fixture-installation",
+            "environmentId": None}})
+        if "account_update" in scenario:
+            send({"method": "account/updated", "params": scenario["account_update"]})
         if scenario.get("config_warning"):
             send({"method": "configWarning", "params": {
                 "summary": "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.",
@@ -91,6 +97,8 @@ def codex_runtime(tmp_path, monkeypatch):
               "model": scenario.get("model", "gpt-6.1-sol"),
               "modelProvider": scenario.get("provider", "openai"),
               "instructionSources": scenario.get("instructions", [])}})
+        send({"method": "warning", "params": {"threadId": thread,
+              "message": "Under-development features enabled: skip_host_skill_discovery."}})
         begin = receive()
         assert begin["method"] == "turn/start" and begin["params"]["threadId"] == thread
         send({"method": "turn/started", "params": {"threadId": thread,
@@ -234,6 +242,58 @@ def test_generation_and_strict_judge_use_distinct_fresh_threads(codex_runtime):
     records = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
     assert all(not Path(record["profile"]).exists() for record in records if "profile" in record)
     assert (codex_runtime["original"] / "auth.json").read_text() == '{"fixture":"not-a-credential"}'
+
+
+def test_disabled_remote_control_startup_is_retained(codex_runtime):
+    result = call(codex_runtime)
+    status, = [event for event in result["events"]
+               if event.get("method") == "remoteControl/status/changed"]
+    assert status["params"]["status"] == "disabled"
+    assert result["text"] == "Synthetic response"
+
+
+def test_native_thread_start_warning_is_retained(codex_runtime):
+    result = call(codex_runtime)
+    warning, = [event for event in result["events"] if event.get("method") == "warning"]
+    assert warning["params"]["threadId"] == result["thread_id"]
+    assert "skip_host_skill_discovery" in warning["params"]["message"]
+    assert result["text"] == "Synthetic response"
+
+
+@pytest.mark.parametrize("status", ["connecting", "connected", "errored", "unknown", None])
+def test_remote_control_must_be_disabled_before_a_model_turn(codex_runtime, status):
+    set_scenario(codex_runtime, remote_control_status=status)
+    with pytest.raises(codex_backend.CodexError) as failure:
+        call(codex_runtime)
+    assert failure.value.reason == "configuration_error"
+    assert "remote control must be disabled" in str(failure.value)
+    assert any(event.get("method") == "remoteControl/status/changed"
+               for event in failure.value.evidence["events"])
+    assert not any(request.get("method") == "turn/start"
+                   for request in failure.value.evidence["requests"])
+
+
+def test_chatgpt_workspace_routing_ready_is_retained(codex_runtime):
+    set_scenario(codex_runtime, account_update={
+        "authMode": "chatgpt", "planType": "plus", "reason": "workspaceRoutingReady"})
+    result = call(codex_runtime)
+    account, = [event for event in result["events"] if event.get("method") == "account/updated"]
+    assert account["params"]["reason"] == "workspaceRoutingReady"
+    assert result["text"] == "Synthetic response"
+
+
+@pytest.mark.parametrize("mode,reason", [
+    ("apiKey", "workspaceRoutingReady"), ("chatgptAuthTokens", "workspaceRoutingReady"),
+    (None, "workspaceRoutingReady"), ("chatgpt", None), ("chatgpt", "unknown"),
+])
+def test_account_changes_are_rejected_before_a_model_turn(codex_runtime, mode, reason):
+    set_scenario(codex_runtime, account_update={"authMode": mode, "reason": reason})
+    with pytest.raises(codex_backend.CodexError) as failure:
+        call(codex_runtime)
+    assert failure.value.reason == "configuration_error"
+    assert "account changed unexpectedly" in str(failure.value)
+    assert not any(request.get("method") == "turn/start"
+                   for request in failure.value.evidence["requests"])
 
 
 def test_dynamic_read_uses_the_real_confined_file_tools(codex_runtime):

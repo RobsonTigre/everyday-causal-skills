@@ -52,7 +52,7 @@ _PASSIVE_NOTIFICATIONS = {
     "item/reasoning/textDelta", "account/rateLimits/updated", "turn/moderationMetadata",
     "model/safetyBuffering/updated", "model/verification", "modelProvider/authRecoveryStarted",
     "modelProvider/authRecoveryCompleted", "serverRequest/resolved",
-    "configWarning",
+    "configWarning", "warning",
 }
 
 
@@ -330,7 +330,10 @@ def invoke(prompt: str, *, model: str, effort: str = "high", system: str = "",
         while True:
             message = session.receive()
             if "method" in message and "id" not in message:
-                deferred.append(message)
+                if message["method"] in {"remoteControl/status/changed", "account/updated"}:
+                    handle(message)
+                else:
+                    deferred.append(message)
                 continue
             events.append(_safe(message))
             if "error" in message:
@@ -455,6 +458,12 @@ def invoke(prompt: str, *, model: str, effort: str = "high", system: str = "",
                 raise CodexError("Codex final answer is absent from completed turn evidence.", "malformed_response")
             completed = True
             session.close_input()
+        elif method == "remoteControl/status/changed":
+            if params.get("status") != "disabled":
+                raise CodexError("Codex remote control must be disabled.", "configuration_error")
+        elif method == "account/updated":
+            if params.get("authMode") != "chatgpt" or params.get("reason") != "workspaceRoutingReady":
+                raise CodexError("Codex account changed unexpectedly.", "configuration_error")
         elif method in _PASSIVE_NOTIFICATIONS:
             if method == "thread/started" and (not isinstance(params.get("thread"), dict) or params["thread"].get("id") != thread_id):
                 raise CodexError("Codex thread-start notification ID mismatch.", "malformed_response")
