@@ -119,3 +119,10 @@ Format:
 **Mistake**: Reading the removed boot.distrib field or subtracting boot$effect errors from the observed outcome level
 **Rule**: Confirm the package draw contract. For boot$effect estimation errors, average within each replication and subtract from the estimated average causal effect before taking interval quantiles; preserve temporal dependence.
 **Source**: Menchetti et al. (2023), equation 4.12 and Online Appendix Algorithm S1.1; supplied replication Functions/Functions.R:494-581; failing R execution and numeric interval regressions, 2026-12-04
+
+### Workflow: User constraints lost between skill handoffs
+**Layer**: L5
+**Trigger**: Dependent skills receive earlier analysis or audit responses that omit the original request
+**Mistake**: Forwarding only response artifacts lost the user's stated language, so later steps switched languages and claimed no preference had been supplied
+**Rule**: Carry declared ancestor requests with their actual responses in order, followed by the current request. Honor later explicit changes; an intermediate answer's omission does not cancel a user constraint. Repair missing handoff context upstream rather than impose a downstream default.
+**Source**: Eval failure (workflow_auditor_to_report, Codex diagnostic sweep-2026-12-12_183730_pid655789), 2026-12-12

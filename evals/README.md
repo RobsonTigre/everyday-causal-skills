@@ -41,6 +41,27 @@ workspace, including prior results and other checkout files. The three-step repo
 workflow and ordinary cases use isolated case workspaces. This inherited exposure
 must be considered when interpreting those two-step results.
 
+Declared Layer 5 handoffs carry ancestor user requests and actual responses in
+order, ending with the current request. A later explicit user change supersedes
+earlier instructions along that handoff. Independent steps receive only their own
+declared input; unrelated responses and grading metadata are not added to generation.
+The judge receives every step's request, declared dependency and response in order.
+
+Layer 5 rubrics retain bare question strings for historical average-quality checks.
+An entry with `{id, question, required}` uses the same stable question schema as
+Layers 2 and 4. The supplied-result `workflow_auditor_to_report` keeps its original
+five questions and adds the required `requested_language` question. Every valid run
+must pass each required Layer 5 question independently of the existing quality mean.
+A measured false answer means FAIL; absent, incomplete, incompatible or contradictory
+question evidence means UNMEASURED. Per-run answers, question texts and IDs are stored;
+the aggregate and verdict show each question's result over all valid runs.
+
+Changed source and case contents invalidate resume through the existing measurement
+fingerprint. Layer 5 question IDs and required flags also enter the gate fingerprint.
+Recompiling old aggregate-only evidence against the new required question cannot
+produce a current PASS. Archived verdicts remain historical records, and a local
+recompile cannot produce release evidence. A fresh frozen candidate needs fresh runs.
+
 Being logged out is not a quality result. Codex account/configuration checks exit **3**
 before creating a new measurement directory. If a later preflight fails, an existing
 ledger can be resumed only while its full fingerprint still matches. Backend, explicit

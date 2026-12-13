@@ -846,7 +846,8 @@ def score_l5(step1_response: str, step2_response: str, case: dict,
              config: dict | None = None, debug: bool = False, *,
              additional_responses: list[str] | None = None) -> dict:
     """Score the responses from a workflow handoff (L5)."""
-    rubric_questions = case.get("rubric", [])
+    rubric = case.get("rubric", [])
+    rubric_questions = [e["question"] if isinstance(e, dict) else e for e in rubric]
     if not rubric_questions:
         return {"handoff_quality": 0.0, "questions_passed": 0, "questions_total": 0,
                 "error": "No rubric questions found"}
@@ -861,8 +862,8 @@ def score_l5(step1_response: str, step2_response: str, case: dict,
 
     instructions = (
         f"You are evaluating the handoff quality between two causal inference skills in a workflow. "
-        f"The first skill ({skill1}) produced a response, and the second skill ({skill2}) consumed it "
-        "and produced its own response. Read both responses carefully, then answer each question."
+        f"The first skill ({skill1}) produced a response, and the second skill ({skill2}) "
+        "produced its own response. Read both responses carefully, then answer each question."
     )
     if additional_responses:
         instructions = (
@@ -870,9 +871,17 @@ def score_l5(step1_response: str, step2_response: str, case: dict,
             "Use all responses to assess the workflow and its final output, then answer each question."
         )
 
+    instructions += (
+        " User requests and responses follow in execution order. A request applies to its step "
+        "and declared descendants through input_from; independent steps do not inherit unrelated "
+        "preferences. A later explicit user change along a handoff supersedes the earlier request."
+    )
     response_blocks = "\n\n".join(
-        f"<step{i}_skill>{skill}</step{i}_skill>\n<step{i}_response>\n{response}\n</step{i}_response>"
-        for i, (skill, response) in enumerate(zip(skills, responses), start=1))
+        f"<step{i}_skill>{skill}</step{i}_skill>\n"
+        f"<step{i}_input_from>{step.get('input_from', 'none')}</step{i}_input_from>\n"
+        f"<step{i}_user_request>\n{step.get('scenario', '')}\n</step{i}_user_request>\n"
+        f"<step{i}_response>\n{response}\n</step{i}_response>"
+        for i, (skill, step, response) in enumerate(zip(skills, steps, responses), start=1))
 
     numbered = "\n".join(f"{i+1}. {q}" for i, q in enumerate(rubric_questions))
     prompt = f"""{instructions}
@@ -895,6 +904,9 @@ Questions:
         "handoff_quality": passed / total if total else 0.0,
         "questions_passed": passed,
         "questions_total": total,
+        "question_answers": answers,
+        "questions_asked": rubric_questions,
+        "question_ids": [e.get("id") if isinstance(e, dict) else None for e in rubric],
     }
 
 

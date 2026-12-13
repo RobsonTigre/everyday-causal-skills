@@ -168,7 +168,23 @@ def case_gate(case: dict, agg: dict, thresholds: dict | None = None) -> str:
                     ok = False
         return "PASS" if ok else "FAIL"
     if layer == 5:
-        return "PASS" if _meets(rate, t("handoff_quality")) else "FAIL"
+        ok = _meets(rate, t("handoff_quality"))
+        rubric = case.get("rubric")
+        stats = agg.get("question_stats")
+        if stats and not rubric:
+            raise ValueError("aggregate carries question_stats but the caller passed a stripped case without its L5 rubric")
+        if _l5_identity_mismatch(case, stats):
+            return "UNMEASURED"
+        for entry in rubric or []:
+            if not isinstance(entry, dict) or entry.get("required") is not True:
+                continue
+            block = stats.get(entry["id"]) if isinstance(stats, dict) else None
+            status, qrate = criterion_status(block, agg["runs_valid"])
+            if status != "ok":
+                return "UNMEASURED"
+            if qrate != 1.0:
+                ok = False
+        return "PASS" if ok else "FAIL"
     return "FAIL"
 
 
@@ -568,7 +584,8 @@ def _run_l5_chain(case: dict, config: dict, model: str, index: int, debug: bool)
                 outputs.append(text)
                 tokens["input"] += usage.get("input_tokens", 0)
                 tokens["output"] += usage.get("output_tokens", 0)
-                handoff = f"--- Step {number} ({step['skill']}) ---\n{text}"
+                handoff = (f"--- Step {number} user request ---\n{scenario}\n\n"
+                           f"--- Step {number} ({step['skill']}) ---\n{text}")
                 handoffs[f"step_{number}"] = f"{upstream}\n\n{handoff}" if upstream else handoff
 
         first, second, *remaining = outputs
@@ -621,7 +638,9 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
             step2 = steps[1]
             step2_scenario = step2.get("scenario", "")
             if step2.get("input_from") == "step_1":
-                step2_message = f"{step1_text}\n\n{step2_scenario}".strip()
+                step2_message = (f"--- Step 1 user request ---\n{step1['scenario']}\n\n"
+                                 f"--- Step 1 ({step1['skill']}) ---\n{step1_text}\n\n"
+                                 f"{step2_scenario}").strip()
             else:
                 step2_message = step2_scenario
 
@@ -868,6 +887,69 @@ def _rubric_criteria(valid: list[dict], case: dict) -> dict | None:
     return out
 
 
+def _l5_identity_mismatch(case: dict, stats: dict | None) -> str | None:
+    """An aggregate must still name the complete rubric it actually measured."""
+    rubric = case.get("rubric") or []
+    if not any(isinstance(e, dict) for e in rubric):
+        return None
+    if not isinstance(stats, dict):
+        return "stored workflow question evidence is missing"
+    declared = {e["id"] if isinstance(e, dict) else f"rubric[{i}]":
+                e["question"] if isinstance(e, dict) else e for i, e in enumerate(rubric)}
+    if set(stats) != set(declared):
+        return "stored workflow question identities differ from the case"
+    changed = [qid for qid, text in declared.items() if not isinstance(stats[qid], dict)
+               or stats[qid].get("question") != text]
+    return "stored workflow question text differs from the case: " + ", ".join(changed) if changed else None
+
+
+def _l5_question_drift(valid: list[dict], case: dict) -> list[str]:
+    """Required L5 questions need complete, compatible evidence from every run."""
+    rubric = case.get("rubric") or []
+    if not any(isinstance(e, dict) for e in rubric):
+        return []  # Historical bare-string workflows retain their average-only gate.
+    texts = [e["question"] if isinstance(e, dict) else e for e in rubric]
+    ids = [e["id"] if isinstance(e, dict) else None for e in rubric]
+    drift = []
+    for number, run in enumerate(valid, start=1):
+        scores = run["scores"]
+        answers = scores.get("question_answers")
+        if not isinstance(answers, list) or len(answers) != len(rubric):
+            drift.append(f"run {number}: missing or incomplete question answers")
+            continue
+        if any(type(answer) is not bool for answer in answers):
+            drift.append(f"run {number}: question answers are not booleans")
+            continue
+        if scores.get("questions_asked") != texts or scores.get("question_ids") != ids:
+            drift.append(f"run {number}: stored question text or identity differs from the case")
+            continue
+        quality = scores.get("handoff_quality")
+        if (type(scores.get("questions_total")) is not int or scores["questions_total"] != len(rubric)
+                or type(scores.get("questions_passed")) is not int or scores["questions_passed"] != sum(answers)
+                or type(quality) not in (int, float) or not abs(quality - sum(answers) / len(rubric)) <= _GATE_EPS):
+            drift.append(f"run {number}: summary contradicts individual question answers")
+    return drift
+
+
+def _l5_questions(valid: list[dict], case: dict) -> dict | None:
+    """Count actual L5 answers over every valid run, never just answered runs."""
+    if not any("question_answers" in r["scores"] for r in valid):
+        return None
+    out = {}
+    for i, entry in enumerate(case.get("rubric") or []):
+        answers = [r["scores"]["question_answers"][i] for r in valid
+                   if isinstance(r["scores"].get("question_answers"), list)
+                   and i < len(r["scores"]["question_answers"])
+                   and type(r["scores"]["question_answers"][i]) is bool]
+        qid = entry["id"] if isinstance(entry, dict) else f"rubric[{i}]"
+        passed = sum(answers)
+        out[qid] = {"question": entry["question"] if isinstance(entry, dict) else entry,
+                    "required": isinstance(entry, dict) and entry.get("required") is True,
+                    "passed": passed, "answered": len(answers), "valid": len(valid),
+                    "rate": passed / len(valid) if len(answers) == len(valid) else None}
+    return out
+
+
 def aggregate(runs: list[dict], case: dict) -> dict:
     """Summarise a case's runs. Values are typed — counts are ints, rates are
     floats or None. Markdown formatting happens at render time, so nothing here
@@ -1000,13 +1082,20 @@ def aggregate(runs: list[dict], case: dict) -> dict:
                 "question_stats": None if drift else _l4_questions(valid, case)}
 
     elif layer == 5:
+        drift = _l5_question_drift(valid, case)
+        if drift:
+            return {**base, "handoff_quality": None, "questions_passed": None,
+                    "questions_total": None, "rate": None,
+                    "question_drift": drift, "question_stats": None}
         handoff = sum(r["scores"].get("handoff_quality", 0.0) for r in valid) / n
         return {
             **base,
             "handoff_quality": handoff,
             "questions_passed": sum(r["scores"].get("questions_passed", 0) for r in valid),
             "questions_total": sum(r["scores"].get("questions_total", 0) for r in valid),
-            "rate": handoff,
+            "rate": None if drift else handoff,
+            "question_drift": drift,
+            "question_stats": None if drift else _l5_questions(valid, case),
         }
     return base
 

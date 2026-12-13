@@ -49,8 +49,8 @@ def _check_common(case: dict, path: Path, errors: list[str]) -> int | None:
     return layer
 
 
-#: The gateable rubric-entry schema, shared by L2 (Package F) and L4 (T1.1). One
-#: definition on purpose: both layers gate per question, so the shape that makes a
+#: The gateable rubric-entry schema, shared by L2, L4 and L5. One
+#: definition on purpose: these layers gate per question, so the shape that makes a
 #: question gateable is the same fact stated once.
 _RUBRIC_ENTRY_FIELDS = {"id", "question", "required"}
 _SNAKE_CASE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
@@ -59,8 +59,8 @@ _SNAKE_CASE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 def _check_l2_rubric(case: dict, expected: dict, errors: list[str]) -> None:
     """L2 rubric entries are `{id, question, required}` objects — Package F.
 
-    Scoped to layer 2 on purpose. L1 and L5 rubrics are flat lists of question
-    strings and L4's is a dict of dimension -> questions; a generic element check
+    Scoped to layer 2 on purpose. L1 uses question strings, L5 also permits them,
+    and L4 uses a dict of dimension -> questions; a generic element check
     would reject 60+ valid cases.
 
     The `id` is what makes a criterion gateable: the judge's answers come back as
@@ -410,6 +410,32 @@ def validate_l5_steps(steps: object) -> list[str]:
     return errors
 
 
+def _check_l5_rubric(rubric: list, errors: list[str]) -> None:
+    """L5 keeps legacy strings and uses the established schema for gateable questions."""
+    seen = set()
+    for i, entry in enumerate(rubric):
+        where = f"L5 rubric[{i}]"
+        if isinstance(entry, str) and entry.strip():
+            continue
+        if not isinstance(entry, dict):
+            errors.append(f"{where} must be a non-empty question string or a rubric mapping")
+            continue
+        if set(entry) != _RUBRIC_ENTRY_FIELDS:
+            errors.append(f"{where} must have exactly {sorted(_RUBRIC_ENTRY_FIELDS)}")
+        qid = entry.get("id")
+        if not isinstance(qid, str) or not _SNAKE_CASE.match(qid):
+            errors.append(f"{where} id must be snake_case, got {qid!r}")
+        elif qid in seen:
+            errors.append(f"{where} duplicate id {qid!r}")
+        else:
+            seen.add(qid)
+        question = entry.get("question")
+        if not isinstance(question, str) or not question.strip():
+            errors.append(f"{where} question must be a non-empty string")
+        if not isinstance(entry.get("required"), bool):
+            errors.append(f"{where} required must be true or false")
+
+
 def validate_case(path: Path) -> list[str]:
     """Return a list of problems with one case file (empty means valid)."""
     errors: list[str] = []
@@ -514,6 +540,8 @@ def validate_case(path: Path) -> list[str]:
             errors.append("L5 rubric must be top-level, not under expected")
         if not _is_nonempty_list(case.get("rubric")):
             errors.append("L5 needs a non-empty top-level rubric list")
+        else:
+            _check_l5_rubric(case["rubric"], errors)
 
     elif layer is not None:
         errors.append(f"unknown layer {layer}")

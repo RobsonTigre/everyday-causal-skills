@@ -6,7 +6,7 @@ All notable changes to this plugin are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-07-28
+## [0.6.0]
 
 ### Added
 
@@ -78,6 +78,16 @@ All notable changes to this plugin are documented here. The format is based on
   exact `[release:vX.Y.Z]` token: re-running a sweep for the same unpublished
   version replaces that row instead of appending a second one. Failed or
   unmeasured sweeps write no row.
+- ChatGPT-backed Codex CLI release evaluations for both answers and grading, with
+  isolated configuration, read-only generation tools, no judge tools, and recorded
+  model, tool-policy and session provenance. Legacy Claude configurations remain
+  available.
+- An offline advisory feasibility report for all 37 Layer 4 quality cases,
+  including tool limits and conversation-stage pauses. It makes no model calls
+  and does not change cases, scores or release gates.
+- Layer 4 required questions now have independent pass-rate gates and
+  rubric-identity checks; stale measurement evidence is identified rather than
+  treated as current.
 
 ### Changed
 
@@ -117,12 +127,19 @@ All notable changes to this plugin are documented here. The format is based on
 
 ### Fixed
 
+- Workflow handoffs preserve declared ancestor requests and actual responses, so
+  language preferences reach later audit and report steps and explicit later
+  changes remain visible. The affected report workflow requires language
+  preservation in every valid run; missing or incompatible evidence is UNMEASURED.
+- IV strength diagnostics test the excluded instruments, and R CausalArima
+  average-effect intervals subtract the bootstrap error distribution from the
+  estimated effect.
 - **`/causal-timeseries`, CausalArima in R.** The template passed the raw
   character `date` column straight into `CausalArima(dates = ...)`, which fails
   with "`dates` must be a vector of class Date"; dates are now converted before
   the call. Added the two accessors the template never documented — the point
   estimate and a confidence interval derived from the fitted object's own
-  bootstrap forecast distribution (the packaged `impact()` accessor is broken in
+  bootstrap error distribution (the packaged `impact()` accessor is broken in
   the installed version). `SKILL.md`'s shorter CausalArima example was missing
   both and now matches its neighbors.
 - **`/causal-hte`.** The variable-importance caveat and the policy-tree

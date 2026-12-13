@@ -199,6 +199,24 @@ def _l4_gate_contract(case_paths) -> list:
     return out
 
 
+def _l5_gate_contract(case_paths) -> list:
+    """Stable L5 question identities and required flags, alongside the legacy mean."""
+    out = []
+    for p in sorted(str(x) for x in case_paths):
+        try:
+            case = yaml.safe_load(Path(p).read_text()) or {}
+        except Exception:  # noqa: BLE001 — an unreadable case is the validator's job
+            out.append([Path(p).stem, "unreadable"])
+            continue
+        if case.get("layer") != 5:
+            continue
+        entries = sorted((e.get("id"), e.get("required") is True)
+                         for e in case.get("rubric") or [] if isinstance(e, dict))
+        if entries:
+            out.append([Path(p).stem, entries])
+    return out
+
+
 def _gate_digest(config: dict, case_paths=()) -> str:
     """Everything that decides PASS/FAIL, separate from what was measured.
 
@@ -220,6 +238,7 @@ def _gate_digest(config: dict, case_paths=()) -> str:
     h.update(json.dumps(runner.DEFAULT_THRESHOLDS, sort_keys=True).encode())
     h.update(json.dumps(_l2_gate_contract(case_paths), sort_keys=True).encode())
     h.update(json.dumps(_l4_gate_contract(case_paths), sort_keys=True).encode())
+    h.update(json.dumps(_l5_gate_contract(case_paths), sort_keys=True).encode())
 
     # The whole gate, not just its entry point. case_gate calls _meets and _threshold but
     # does not define them, so hashing case_gate alone left the comparison logic and the
@@ -234,7 +253,7 @@ def _gate_digest(config: dict, case_paths=()) -> str:
     # here because compile_verdict depends on it for the contract, exactly as case_gate
     # depends on _meets.
     for fn in (runner.case_gate, runner._meets, runner._threshold,
-               runner.l2_rubric, runner.criterion_status,
+               runner.l2_rubric, runner.criterion_status, runner._l5_identity_mismatch,
                _load_ledger_case, compile_verdict):
         try:
             h.update(inspect.getsource(fn).encode())
@@ -937,6 +956,9 @@ def _unmeasured_reason(case: dict, agg: dict) -> str | None:
     # same mismatch, and there is no older rule to fall back to.
     drift = agg.get("question_drift")
     if drift:
+        if case.get("layer") == 5:
+            return ("stored workflow question evidence is missing, incomplete or incompatible — "
+                    "rerun this case, do not recompile: " + "; ".join(drift))
         return ("the rubric moved after this was measured, so the stored answers no "
                 "longer name the questions the case asks — rerun this case, do not "
                 "recompile: " + "; ".join(drift))
@@ -949,6 +971,17 @@ def _unmeasured_reason(case: dict, agg: dict) -> str | None:
         blocks = agg.get("question_stats")
         legacy = ("ledger predates the per-question L4 answers — nothing on file to "
                   "hold each question to; rerun this case, do not recompile")
+    elif case.get("layer") == 5:
+        required = [e["id"] for e in case.get("rubric") or []
+                    if isinstance(e, dict) and e.get("required") is True]
+        blocks = agg.get("question_stats")
+        if not isinstance(blocks, dict):
+            blocks = None
+        mismatch = runner._l5_identity_mismatch(case, blocks)
+        if mismatch:
+            return mismatch + "; rerun this case, do not recompile"
+        legacy = ("ledger predates the per-question L5 answers — nothing on file to "
+                  "verify the required language in every valid run; rerun this case, do not recompile")
     else:
         required = [e["id"] for e in runner.l2_rubric(case)
                     if isinstance(e, dict) and e.get("required") is True and e.get("id")]
@@ -1382,8 +1415,12 @@ def render_verdict_md(verdict: dict, current_fingerprint: dict | None = None) ->
                for name, c in verdict["cases"].items()}
     q_cases = {name: qs for name, qs in q_cases.items() if qs}
     if q_cases:
-        lines += ["", "## L4 rubric questions", "",
-                  "| Case | Question ID | Status | Rate | Question |",
+        heading = ("L4/L5 rubric questions" if any(verdict["cases"][name]["layer"] == 5 for name in q_cases)
+                   else "L4 rubric questions")
+        lines += ["", f"## {heading}", ""]
+        if any(verdict["cases"][name]["layer"] == 5 for name in q_cases):
+            lines += ["Layer 5 required questions must pass in every valid run.", ""]
+        lines += ["| Case | Question ID | Status | Rate | Question |",
                   "|------|-------------|--------|------|----------|"]
         for name in sorted(q_cases):
             runs_valid = ((verdict["cases"][name].get("aggregate") or {})

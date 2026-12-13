@@ -161,7 +161,10 @@ def test_two_step_workflows_keep_their_prompts_and_result_shape():
     for case in two_steps:
         run, calls, judge = _run_workflow(case, ["analysis", "handoff"])
         assert len(calls) == 2, case["name"]
-        prompts = [case["steps"][0]["scenario"], f"analysis\n\n{case['steps'][1]['scenario']}".strip()]
+        prompts = [case["steps"][0]["scenario"], calls[1][0][2]]
+        assert case["steps"][0]["scenario"] in prompts[1]
+        assert "analysis" in prompts[1]
+        assert prompts[1].endswith(case["steps"][1]["scenario"].strip())
         for step, (args, system_prompt, _, cwd), message in zip(case["steps"], calls, prompts):
             assert cwd is None
             assert args[:4] == ["claude", "-p", message, "--system-prompt-file"]
@@ -182,7 +185,10 @@ def test_two_step_workflows_keep_their_prompts_and_result_shape():
             "response": "--- Step 1 ---\nanalysis\n\n--- Step 2 ---\nhandoff",
             "tokens": {"input": 2, "output": 4},
             "scores": {"handoff_quality": 1.0, "questions_passed": len(case["rubric"]),
-                       "questions_total": len(case["rubric"])},
+                       "questions_total": len(case["rubric"]),
+                       "question_answers": [True] * len(case["rubric"]),
+                       "questions_asked": case["rubric"],
+                       "question_ids": [None] * len(case["rubric"])},
         }
 
 
@@ -235,7 +241,8 @@ def test_three_step_report_workflow_runs_and_grades_the_full_chain():
     assert f"<step2_response>\n{audit}\n</step2_response>" in judge_prompt
     assert f"<step3_response>\n{report}\n</step3_response>" in judge_prompt
     assert questions == len(case["rubric"])
-    assert all(question in judge_prompt for question in case["rubric"])
+    assert all((question["question"] if isinstance(question, dict) else question) in judge_prompt
+               for question in case["rubric"])
     assert run["step3_response"] == report
     assert run["tokens"] == {"input": 3, "output": 6}
     assert run["scores"]["handoff_quality"] == 1.0

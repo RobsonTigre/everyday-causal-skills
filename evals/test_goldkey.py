@@ -3,6 +3,7 @@ import glob
 import json
 import multiprocessing
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1087,9 +1088,11 @@ def test_the_report_never_prints_a_pass_fail_verdict():
         assert "PASS" not in md and "FAIL" not in md
 
 
-# Recorded at HEAD ff39f79 in Task 0. A change here means the decision rule moved
-# and needs its own review — it is never a reason to update this literal.
-_GATE_DIGEST = "a001661d4fde630ad4f6bea537746fcf77d50ab149391c1270b25d5a41bd68e0"
+# Reviewed v0.6.0 Ticket 01 transition from ff39f79's a001661d digest:
+# independently require L5 language evidence and bind question IDs/required flags.
+# Review: .scratch/v060-codex-publication/spec.md and reviews/{spec,standards}.md.
+# Later decision-rule changes require their own review before this pin can move.
+_GATE_DIGEST = "83dc120380a9182f5ed1813ff0d2eed31df6c7833c76e8577552f0980de2618c"
 
 
 def test_no_gate_path_module_imports_the_gold_key():
@@ -1100,10 +1103,36 @@ def test_no_gate_path_module_imports_the_gold_key():
             f"{name} references goldkey — the gate must not be able to read it"
 
 
-def test_the_gate_digest_does_not_move_when_the_gold_key_is_imported():
+def test_the_gate_digest_matches_the_reviewed_workflow_contract():
     config = yaml.safe_load(Path("evals/config.release.yaml").read_text())
     cases = sorted(glob.glob("evals/cases/*/*.yaml"))
     assert sweep._gate_digest(config, cases) == _GATE_DIGEST
+
+
+def test_the_gate_digest_does_not_move_when_the_gold_key_is_imported():
+    script = """
+import glob
+import socket
+import sys
+import yaml
+sys.path.insert(0, "evals")
+def reject(*_args, **_kwargs):
+    raise AssertionError("Gold-key import isolation must remain offline")
+socket.socket.connect = reject
+import sweep
+assert "goldkey" not in sys.modules
+config = yaml.safe_load(open("evals/config.release.yaml").read())
+cases = sorted(glob.glob("evals/cases/*/*.yaml"))
+before = sweep._gate_digest(config, cases)
+import goldkey
+assert "goldkey" in sys.modules
+after = sweep._gate_digest(config, cases)
+assert before == after, (before, after)
+"""
+    result = subprocess.run([sys.executable, "-c", script],
+                            cwd=Path(__file__).resolve().parent.parent,
+                            capture_output=True, text=True, check=False, timeout=15)
+    assert result.returncode == 0, result.stderr
 
 
 def test_verify_reports_a_broken_chain_through_the_cli():
