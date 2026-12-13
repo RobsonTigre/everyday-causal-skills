@@ -44,6 +44,20 @@ def test_codex_generation_and_judging_use_the_subscription_transport(codex_runti
     assert turns[1]["outputSchema"]["properties"]["answers"]["minItems"] == 1
 
 
+def test_dag_first_response_teaches_both_effects_in_context(codex_runtime):
+    case = runner.load_case("evals/cases/layer4/dag_pedagogy_messy.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert record.get("invalid") is None, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    generation = next(item["params"] for item in requests if item.get("method") == "thread/start")
+    instructions = " ".join(generation["baseInstructions"].split())
+    assert "explain both effects in the first response using the user's variables" in instructions
+    assert "total effect includes all causal pathways, including those through the mediator" in instructions
+    assert "direct effect relative to that mediator concerns pathways that bypass it" in instructions
+    assert "controlling for the mediator can block part of the total effect" in instructions
+    assert "adjustment alone does not establish a direct effect" in instructions
+
+
 def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime, monkeypatch):
     def reject_claude(*_args, **_kwargs):
         raise AssertionError("Codex trigger grading dispatched Claude")

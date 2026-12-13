@@ -37,8 +37,19 @@ In the first response, explain the relevant graph logic in plain language:
 
 - a confounder opens a backdoor path because it is a common cause of treatment and
   outcome; adjusting for it closes that noncausal route;
-- a mediator carries part of the treatment effect, so controlling for it changes a
-  total-effect question into a direct-effect question; and
+- When a potential mediator is present, explicitly explain both effects in the
+  first response using the user's variables. The total effect includes all
+  causal pathways, including those through the mediator. A direct effect
+  relative to that mediator concerns pathways that bypass it. Explain why
+  controlling for the mediator can block part of the total effect and why
+  adjustment alone does not establish a direct effect. Keep uncertain causal
+  relationships conditional. For example, a promotional notification may
+  increase purchases by encouraging customers to redeem a coupon and by
+  reminding them about a product. The total effect includes both mechanisms. A
+  direct effect relative to coupon redemption concerns the pathways outside
+  redemption. Use the user's own variables to explain the distinction. Do not
+  assume that an unconfirmed pathway exists or that controlling for the mediator
+  identifies the direct effect.
 - a collider is a common effect of two variables, so conditioning on it can create
   an association that was not present before.
 
