@@ -167,7 +167,22 @@ These three rules, applied to every node on every path, determine which paths ar
 
 **Critical caveat — always include in your response**: The adjustment set above is valid *if and only if* the DAG is correct. This DAG encodes assumptions about the causal structure — not established facts. Unobserved confounders not on the graph could open backdoor paths that the adjustment set does not close. Tell the user: "Before you trust this adjustment set, ask yourself: what am I not measuring that could affect both [treatment] and [outcome]? If such a variable exists and isn't on the graph, the adjustment set may be incomplete."
 
-**Front-door criterion check**: If no valid backdoor adjustment exists but a full mediator M exists (D→M→Y with no direct D→Y and all backdoor paths from M to Y are blocked by conditioning on D), note: "Backdoor adjustment isn't possible here, but there's an alternative: the front-door criterion. It requires two regressions — D on M, then M on Y controlling for D — and multiplies the coefficients." Generate the code if the user wants it.
+**Front-door criterion check** — When considering an observed mediator M,
+explain all three conditions in the user's variables before recommending this route.
+1. M intercepts every directed path from D to Y. A route through another mechanism that bypasses M defeats full mediation.
+2. There is no open backdoor path from D to M. An unobserved common cause U of D and Y can still affect M through D. Distinguish this indirect route from a direct U → M arrow, which would open D ← U → M.
+3. Conditioning on D blocks every backdoor path from M to Y, including M ← D ← U → Y.
+
+With adequate support for the required comparisons, use
+[Pearl (1995), Theorem 2 and Eq. 9](https://ftp.cs.ucla.edu/pub/stat_ser/R218-B.pdf#page=8).
+For discrete variables, `P(y | do(d)) = Σ_m P(m | d) Σ_d' P(y | m, d') P(d')`.
+For each mediator value, average the outcome distribution across exposure levels
+using their population frequencies. Then average over the mediator distribution
+under each exposure and compare the results. Use integrals for continuous variables.
+Only use the product of slopes under linear additive
+models without interaction and with constant slopes. Regress M on D, then Y on M
+and D, and multiply the D slope from the first model by the M slope from the second
+for a one-unit change in D.
 
 **Testable implications**: List conditional independencies implied by the DAG. "Your DAG predicts that [X] should be independent of [Y] given [Z]. You can check this in your data — if it fails, the DAG may be wrong."
 
@@ -178,6 +193,10 @@ Read the appropriate template from `templates/r/dag.md` or `templates/python/dag
 **Missing-package preflight**: The template's Prerequisites block detects (never installs) missing packages. Follow `references/preflight.md`: report what's missing, then ask the user whether they want you to install it for them or do it themselves — install only on an explicit yes.
 
 **IMPORTANT — Template adherence**: Copy the code pattern from the template exactly, then adapt only variable names. Do not restructure the code or improvise.
+
+For front-door estimation, first check the linear assumptions above. If they
+are unsupported or unknown, skip the slope-product code. Provide the DAG
+checks and explain how to standardize using Eq. 9 instead.
 
 Generate code that:
 1. **Defines the DAG** in dagitty syntax (R) or DoWhy graph format (Python)
@@ -203,7 +222,7 @@ Based on the DAG structure and identification strategy, recommend the appropriat
 | Few treated units, long pre-period | `/causal-sc` |
 | Single unit, long time series, control series available | `/causal-timeseries` |
 | Randomized treatment | `/causal-experiments` |
-| Full mediator, no backdoor possible | Front-door estimation (code generated in Stage 4) |
+| All three front-door conditions hold with adequate support | Front-door standardization (Stage 4 includes code for the linear special case) |
 
 **Characterize the treatment effect**: Based on the identification strategy, tell the user which average they'll recover:
 - Backdoor adjustment with full population → ATE
@@ -297,7 +316,7 @@ Before saving the DAG analysis, confirm ALL of the following:
 **Trigger**: The DAG structure implies no backdoor adjustment is possible (unobserved confounders that can't be blocked).
 
 **Action**: Check for alternatives before declaring identification impossible:
-1. Front-door criterion (full mediator available?)
+1. Front-door criterion (check all three conditions and support)
 2. Instrument (exogenous variation source?)
 3. Panel structure (fixed effects can absorb time-invariant confounders?)
 4. Threshold (RDD possible?)

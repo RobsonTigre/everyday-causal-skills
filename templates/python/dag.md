@@ -203,11 +203,12 @@ for x, y, z_set in implications:
 ### Front-Door Estimation
 
 ```python
-# Use this ONLY when:
-# 1. No valid backdoor adjustment set exists (unobserved confounder U -> D, U -> Y)
-# 2. A full mediator M exists: D -> M -> Y
-# 3. No unobserved confounder of M and Y
-# 4. No direct effect of D on Y (all effect flows through M)
+# This product estimates a one-unit effect under linear additive models
+# with constant slopes, no interaction and adequate support.
+# For the general formula see Pearl (1995), Eq. 9.
+# 1. Every directed path from D to Y passes through M.
+# 2. There is no open backdoor path from D to M.
+# 3. Conditioning on D blocks every backdoor path from M to Y.
 
 # Step 1: Regress M on D (effect of treatment on mediator)
 stage1 = sm.OLS(df["M"], sm.add_constant(df["D"])).fit()
@@ -215,7 +216,7 @@ gamma = stage1.params["D"]
 print(f"Stage 1 (D -> M): gamma = {gamma:.4f} (SE = {stage1.bse['D']:.4f})")
 
 # Step 2: Regress Y on M, controlling for D
-# Controlling for D blocks the back-door path D -> M when estimating M -> Y
+# Conditioning on D blocks M <- D <- U -> Y when estimating M -> Y.
 X_stage2 = sm.add_constant(df[["M", "D"]])
 stage2 = sm.OLS(df["Y"], X_stage2).fit()
 alpha = stage2.params["M"]

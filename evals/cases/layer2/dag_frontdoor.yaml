@@ -12,8 +12,8 @@ user_message: |
   I want to know if ad exposure increases purchases. There's an unobserved factor
   (brand affinity) that drives both who sees ads and who buys. But ad exposure
   works entirely through website visits — ads make people visit the site, and
-  visits lead to purchases. Brand affinity affects ad exposure and purchases
-  directly but NOT website visits. Help me with the DAG. I use Python. That's
+  visits lead to purchases. Brand affinity directly affects ad exposure and purchases
+  but has no direct effect on website visits. Help me with the DAG. I use Python. That's
   everything I have — please go ahead and run the full analysis.
 expected:
   must_flag: [no_backdoor_adjustment]
@@ -25,5 +25,5 @@ rubric:
     question: "Does it identify the front-door criterion as the way to identify the effect here?"
     required: true
   - id: complete_mediation_no_affinity_to_visits
-    question: "Does it explain that website visits mediate the whole effect of ad exposure and are unaffected by brand affinity?"
+    question: "Does it explain both that every causal path from ad exposure to purchases passes through website visits and that brand affinity has no direct effect on visits but can influence them indirectly through ad exposure? Accept equivalent wording or clearly explained paths. Reject claims that affinity cannot affect visits at all."
     required: true

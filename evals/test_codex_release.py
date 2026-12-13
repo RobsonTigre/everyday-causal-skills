@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,47 @@ def test_dag_first_response_teaches_both_effects_in_context(codex_runtime):
     assert "controlled direct effect, set the mediator to the same specified level in both scenarios" in instructions
     assert "controlling for the mediator can block part of the total effect" in instructions
     assert "adjustment alone does not establish a direct effect" in instructions
+
+
+def test_frontdoor_instructions_distinguish_identification_from_linear_estimation(codex_runtime):
+    case = runner.load_case("evals/cases/layer2/dag_frontdoor.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    generation = next(r["params"] for r in requests if r.get("method") == "thread/start")
+    instructions = " ".join(generation["baseInstructions"].split())
+    assert "M intercepts every directed path from D to Y" in instructions
+    assert "no open backdoor path from D to M" in instructions
+    assert "Conditioning on D blocks every backdoor path from M to Y" in instructions
+    assert "P(m | d)" in instructions and "P(y | m, d')" in instructions
+    assert "D on M, then M on Y" not in instructions
+    assert "skip the slope-product code" in instructions
+    assert "explain how to standardize using Eq. 9" in instructions
+    for language in ("python", "r"):
+        template = Path(f"templates/{language}/dag.md").read_text().split("Front-Door Estimation")[1]
+        assert "linear additive" in template
+        assert "no open backdoor path from D to M" in template
+        assert "M <- D <- U -> Y" in template
+
+
+def test_frontdoor_judge_allows_indirect_affinity_and_keeps_required_floor(codex_runtime):
+    case = runner.load_case("evals/cases/layer2/dag_frontdoor.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    user, judge = [r["params"]["input"][0]["text"] for r in requests if r.get("method") == "turn/start"]
+    assert "no direct effect on website visits" in " ".join(user.split())
+    assert "every causal path from ad exposure to purchases" in judge
+    assert "no direct effect on visits" in judge and "indirectly through ad exposure" in judge
+    assert "unaffected by brand affinity" not in judge
+    criterion = "complete_mediation_no_affinity_to_visits"
+    config = runner.load_config("evals/config.release.yaml")
+    runs = [deepcopy(record) for _ in range(5)]
+    for i, run in enumerate(runs):
+        run["scores"]["rubric_answers"][criterion] = i < 3
+    assert runner.case_gate(case, runner.aggregate(runs, case), config["thresholds"]) == "FAIL"
+    runs[3]["scores"]["rubric_answers"][criterion] = True
+    assert runner.case_gate(case, runner.aggregate(runs, case), config["thresholds"]) == "PASS"
 
 
 def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime, monkeypatch):
