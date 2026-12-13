@@ -36,10 +36,12 @@ the existing scorer. Every answer and judgment uses a fresh ephemeral thread; ra
 protocol events, tool calls, IDs and cumulative tokens are saved in each run's
 `codex_calls`. A malformed/incomplete turn or unsupported tool is unmeasured.
 
-The nine historical two-step Layer 5 workflows retain the checkout as their readable
-workspace, including prior results and other checkout files. The three-step report
-workflow and ordinary cases use isolated case workspaces. This inherited exposure
-must be considered when interpreting those two-step results.
+Each Codex case run gets a private workspace shared by its generation steps.
+It contains linked templates and references, declared fixtures and a private
+`docs/causal-plans` directory. A search there can return no matches when a case
+supplies no plan. The nine older two-step Layer 5 workflows previously exposed
+checkout files, including prior results. Their historical scores were measured
+under different conditions. The legacy CLI retains its two-step checkout behavior.
 
 Declared Layer 5 handoffs carry ancestor user requests and actual responses in
 order, ending with the current request. A later explicit user change supersedes

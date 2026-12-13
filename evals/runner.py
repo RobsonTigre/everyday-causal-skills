@@ -463,11 +463,14 @@ def _provision_artifact_fixture(case: dict, workdir: str) -> None:
 
 
 @contextmanager
-def case_workspace(case: dict, *, asset_root: Path = Path(".")) -> Iterator[str]:
+def case_workspace(case: dict, *, asset_root: Path = Path("."), codex: bool = False) -> Iterator[str]:
     """Stage a case's tool-readable assets from the checkout or a frozen snapshot."""
     with tempfile.TemporaryDirectory(prefix="eval-case-") as workdir:
         _link_plugin_dirs(workdir, asset_root)
         _provision_artifact_fixture(case, workdir)
+        if codex:
+            # Glob requires an existing search directory even when no plan was supplied.
+            (Path(workdir) / "docs/causal-plans").mkdir(parents=True, exist_ok=True)
         yield workdir
 
 
@@ -495,8 +498,9 @@ def run_case_cli(case: dict, config: dict, runs: int, debug: bool = False) -> li
         text = ""
         first_call = len(config.get("_codex_calls", []))
         try:
-            with case_workspace(case) as workdir:
-                if resolve_backend(config) == "codex-cli":
+            codex = resolve_backend(config) == "codex-cli"
+            with case_workspace(case, codex=codex) as workdir:
+                if codex:
                     text, usage = invoke_skill_codex(system, case["user_message"], config,
                                                      label=case["name"], cwd=workdir)
                 else:
@@ -574,12 +578,14 @@ def _run_l5_chain(case: dict, config: dict, model: str, index: int, debug: bool)
     first_call = len(config.get("_codex_calls", []))
     failure = None
     try:
-        with case_workspace(case) as workdir:
+        with case_workspace(case, codex=resolve_backend(config) == "codex-cli") as workdir:
             for number, step in enumerate(steps, start=1):
                 input_from = step.get("input_from")
                 upstream = handoffs[input_from] if input_from is not None else ""
                 scenario = step["scenario"]
                 message = f"{upstream}\n\n{scenario}" if upstream else scenario
+                if upstream and len(steps) == 2:
+                    message = message.strip()  # Preserve the original two-step prompt.
                 text, usage = _invoke_l5_step(case, step, message, config, model, number, workdir)
                 outputs.append(text)
                 tokens["input"] += usage.get("input_tokens", 0)
@@ -620,7 +626,7 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
     }
     model = model_map.get(config.get("model", ""), config.get("model", "sonnet"))
 
-    if len(steps) > 2:
+    if len(steps) > 2 or resolve_backend(config) == "codex-cli":
         from validate_cases import validate_l5_steps
 
         errors = validate_l5_steps(steps)
@@ -628,10 +634,9 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
             return [_invalid_run(i, "run_error", "\n".join(errors)) for i in range(runs)]
         return [_run_l5_chain(case, config, model, i, debug) for i in range(runs)]
 
-    # Keep the historical two-step workspace (the checkout cwd) for comparable runs.
+    # Only the legacy CLI retains the two-step checkout workspace.
     results = []
     for i in range(runs):
-        first_call = len(config.get("_codex_calls", []))
         try:
             step1 = steps[0]
             step1_text, usage1 = _invoke_l5_step(case, step1, step1["scenario"], config, model, 1)
@@ -675,9 +680,6 @@ def run_case_l5_cli(case: dict, config: dict, runs: int, debug: bool = False) ->
         except Exception as e:
             results.append(_invalid_run(i, "run_error", str(e),
                                         step1_response="", step2_response=""))
-        finally:
-            if resolve_backend(config) == "codex-cli":
-                results[-1]["codex_calls"] = config.get("_codex_calls", [])[first_call:]
     return results
 
 

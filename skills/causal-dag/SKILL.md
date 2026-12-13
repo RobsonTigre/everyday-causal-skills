@@ -47,9 +47,15 @@ In the first response, explain the relevant graph logic in plain language:
   increase purchases by encouraging customers to redeem a coupon and by
   reminding them about a product. The total effect includes both mechanisms. A
   direct effect relative to coupon redemption concerns the pathways outside
-  redemption. Use the user's own variables to explain the distinction. Do not
-  assume that an unconfirmed pathway exists or that controlling for the mediator
-  identifies the direct effect.
+  redemption. In the user's case, compare the same two treatment scenarios
+  twice. For the total effect, let the mediator respond naturally.
+  In the total-effect explanation itself, name both routes in the user's terms.
+  Include paths through the mediator if causal and any routes outside it. To illustrate
+  a controlled direct effect, set the mediator to the same specified level in
+  both scenarios and explain which mechanisms could still affect the outcome.
+  Describe this as a hypothetical intervention. Observing equal mediator values
+  in two groups does not by itself reproduce that intervention.
+  [Pearl (2014), Eqs. 7–8, pp. 463–464](https://ftp.cs.ucla.edu/pub/stat_ser/r389-reprint.pdf#page=5)
 - a collider is a common effect of two variables, so conditioning on it can create
   an association that was not present before.
 

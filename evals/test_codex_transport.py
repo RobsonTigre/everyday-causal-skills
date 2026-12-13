@@ -126,10 +126,17 @@ def codex_runtime(tmp_path, monkeypatch):
             sys.exit(0)
         if kind == "server_request":
             send({"id": 90, "method": "item/commandExecution/requestApproval", "params": {}})
-        if kind in ["read", "unknown_tool", "unmatched_tool", "failed_tool", "read_auth", "tool_payload_mismatch", "grep_timeout"]:
+        plan_search = kind == "plan_search" and bool(names)
+        if plan_search or kind in ["read", "unknown_tool", "unmatched_tool", "failed_tool",
+                                   "read_auth", "tool_payload_mismatch", "grep_timeout"]:
             name = "Grep" if kind == "grep_timeout" else "exec_command" if kind == "unknown_tool" else "Read"
             arguments = ({"pattern": "(a+)+$", "path": "slow.txt"} if kind == "grep_timeout" else
                          {"file_path": "auth.json" if kind == "read_auth" else scenario.get("file", "sample.txt")})
+            if plan_search:
+                workspace = pathlib.Path(params["cwd"])
+                log({"workspace_entries": sorted(p.name for p in workspace.iterdir())})
+                name = "Glob"
+                arguments = {"pattern": scenario.get("pattern", "**/plan.md"), "path": "docs/causal-plans"}
             tool = {"id": "call-1", "type": "dynamicToolCall", "tool": name,
                     "arguments": arguments, "status": "inProgress", "namespace": None}
             if kind != "unmatched_tool":
@@ -151,7 +158,8 @@ def codex_runtime(tmp_path, monkeypatch):
                 assert "fixture" not in json.dumps(response)
                 sys.exit(0)
             assert response["id"] == 90 and response["result"]["success"] is True
-            assert "staged file contents" in response["result"]["contentItems"][0]["text"]
+            if not plan_search:
+                assert "staged file contents" in response["result"]["contentItems"][0]["text"]
             tool.update(status="completed", success=kind != "failed_tool", contentItems=response["result"]["contentItems"])
             note("item/completed", {"item": tool, "completedAtMs": 1})
         if kind == "builtin":

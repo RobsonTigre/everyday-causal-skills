@@ -44,6 +44,32 @@ def test_codex_generation_and_judging_use_the_subscription_transport(codex_runti
     assert turns[1]["outputSchema"]["properties"]["answers"]["minItems"] == 1
 
 
+def _assert_workspaces_removed(requests, expected):
+    paths = [Path(r["params"]["cwd"]) for r in requests if r.get("method") == "thread/start"]
+    assert len(paths) == expected
+    assert all(not path.exists() for path in paths)
+
+
+@pytest.mark.parametrize("case_path,pattern,expected", [
+    ("layer4/dag_pedagogy_messy", "**/plan.md", "[No matches.]"),
+    ("layer2/audit_iv_exclusion", "**/plan.md", "[No matches.]"),
+    ("layer2/report_partial_artifacts", "**/plan.md", "[No matches.]"),
+    ("layer2/report_partial_artifacts", "**/implementation.md",
+     "docs/causal-plans/2026-03-20-hiring-bias/implementation.md"),
+    ("layer2/report_full_artifacts", "**/plan.md", "docs/causal-plans/2026-03-15-loyalty-program/plan.md"),
+])
+def test_codex_optional_plan_search(codex_runtime, case_path, pattern, expected):
+    codex_runtime["scenario"].write_text(json.dumps({"kind": "plan_search", "pattern": pattern}))
+    case = runner.load_case(f"evals/cases/{case_path}.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record.get("error")
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    replies = [item["result"] for item in requests if item.get("id") == 90]
+    assert replies == [{"success": True, "contentItems": [{"type": "inputText", "text": expected}]}]
+    assert len(record["codex_calls"]) == 2
+    _assert_workspaces_removed(requests, 2)
+
+
 def test_dag_first_response_teaches_both_effects_in_context(codex_runtime):
     case = runner.load_case("evals/cases/layer4/dag_pedagogy_messy.yaml")
     record, = runner.run_case_cli(case, codex_runtime["config"], 1)
@@ -54,6 +80,10 @@ def test_dag_first_response_teaches_both_effects_in_context(codex_runtime):
     assert "explain both effects in the first response using the user's variables" in instructions
     assert "total effect includes all causal pathways, including those through the mediator" in instructions
     assert "direct effect relative to that mediator concerns pathways that bypass it" in instructions
+    assert "let the mediator respond naturally" in instructions
+    assert "In the total-effect explanation itself, name both routes" in instructions
+    assert "through the mediator if causal and any routes outside it" in instructions
+    assert "controlled direct effect, set the mediator to the same specified level in both scenarios" in instructions
     assert "controlling for the mediator can block part of the total effect" in instructions
     assert "adjustment alone does not establish a direct effect" in instructions
 
@@ -76,16 +106,18 @@ def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime
     assert "Claude's skill-loading" not in prompt
 
 
-@pytest.mark.parametrize("name,steps", [("workflow_planner_to_did", 2), ("workflow_auditor_to_report", 3)])
-def test_workflow_handoffs_and_judging_use_codex(codex_runtime, monkeypatch, name, steps):
+@pytest.mark.parametrize("path", sorted(Path("evals/cases/layer5").glob("*.yaml")), ids=lambda path: path.stem)
+def test_workflow_handoffs_and_judging_use_codex(codex_runtime, monkeypatch, path):
     def reject_claude(*_args, **_kwargs):
         raise AssertionError("Codex workflow dispatched a Claude call")
 
     monkeypatch.setattr(runner, "run_subprocess_grouped", reject_claude)
     monkeypatch.setattr(scorer, "run_subprocess_grouped", reject_claude)
-    case = runner.load_case(f"evals/cases/layer5/{name}.yaml")
+    codex_runtime["scenario"].write_text(json.dumps({"kind": "plan_search"}))
+    case = runner.load_case(str(path))
+    steps = len(case["steps"])
     records = runner.run_case_l5_cli(case, codex_runtime["config"], 1)
-    assert records[0].get("invalid") is None, records
+    assert "invalid" not in records[0], records[0].get("error")
     assert all(records[0][f"step{n}_response"] == "Synthetic response" for n in range(1, steps + 1))
     calls = records[0]["codex_calls"]
     assert len(calls) == steps + 1
@@ -94,8 +126,29 @@ def test_workflow_handoffs_and_judging_use_codex(codex_runtime, monkeypatch, nam
     turns = [item["params"] for item in requests if item.get("method") == "turn/start"]
     assert "Synthetic response" in turns[1]["input"][0]["text"]
     assert "Synthetic response" in turns[-1]["input"][0]["text"]
+    if steps == 2:
+        first, second = case["steps"]
+        expected = (f"--- Step 1 user request ---\n{first['scenario']}\n\n"
+                    f"--- Step 1 ({first['skill']}) ---\nSynthetic response\n\n{second['scenario']}").strip()
+        assert turns[1]["input"][0]["text"] == expected
     starts = [item["params"] for item in requests if item.get("method") == "thread/start"]
     assert [len(item["dynamicTools"]) for item in starts] == [3] * steps + [0]
+    workspace, = {Path(item["cwd"]) for item in starts[:-1]}
+    assert workspace != Path.cwd() and not workspace.exists()
+    assert [r["workspace_entries"] for r in requests if "workspace_entries" in r] == [
+        ["docs", "references", "templates"]] * steps
+    assert records[0]["tokens"] == {"input": 12 * steps, "output": 7 * steps}
+
+
+def test_codex_workflow_preserves_answers_and_cleans_up_on_judge_failure(codex_runtime):
+    case = runner.load_case("evals/cases/layer5/workflow_planner_to_did.yaml")
+    codex_runtime["scenario"].write_text(json.dumps({"schema_reply": "{}"}))
+    record, = runner.run_case_l5_cli(case, codex_runtime["config"], 1)
+    assert record["invalid"] == "malformed_response"
+    assert record["step1_response"] == record["step2_response"] == "Synthetic response"
+    assert record["tokens"] == {"input": 24, "output": 14}
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    _assert_workspaces_removed(requests, 3)
 
 
 def test_skill_canary_uses_codex_without_tools(codex_runtime, monkeypatch):

@@ -364,6 +364,22 @@ def test_l4_control_warning_clarification_requires_the_contamination_consequence
     assert "contaminate the counterfactual" in prompt
 
 
+def test_l4_mediation_clarification_preserves_the_question_and_its_position():
+    question = "Does it explain the difference between total effect and direct effect in context?"
+    case = {"layer": 4, "rubric": {"pedagogy": [
+        {"id": "other", "question": "Is the mediator identified?"},
+        {"id": "explain_total_versus_direct_effect", "question": question}]}}
+    scores, seen = _with_fake_judge([True, False], lambda: score_response(case, "a response"))
+    assert seen["num_questions"] == 2
+    assert seen["prompt"].count("Scoring clarification:") == 1
+    assert f"2. {question}\n   Scoring clarification:" in seen["prompt"]
+    assert "all causal pathways" in seen["prompt"]
+    assert "bypass tar" in seen["prompt"]
+    assert "adjustment alone" in seen["prompt"]
+    assert scores["questions_asked"]["pedagogy"] == ["Is the mediator identified?", question]
+    assert scores["question_answers"]["pedagogy"] == [True, False]
+
+
 def test_l4_targeted_clarifications_do_not_change_an_unrelated_question():
     prompt = _single_question_l4_prompt(
         "Does the response explain why overlap matters?", "explain_overlap")

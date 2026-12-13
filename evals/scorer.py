@@ -700,6 +700,15 @@ def _score_layer2(response: str, expected: dict, config: dict | None = None, deb
 
 
 _L4_CRITERION_CLARIFICATIONS = {
+    "explain_total_versus_direct_effect": (
+        "Require both ideas explicitly in this case. The total effect covers all causal pathways "
+        "from smoking to cancer, including any through tar if causal AND any outside tar. "
+        "Saying only that the total includes the tar pathway leaves the other routes implicit. "
+        "The direct effect relative to tar concerns routes that bypass tar. Holding tar fixed "
+        "while changing smoking also explains a controlled direct effect. Accept equivalent "
+        "plain language. An arrow label or adjustment warning alone is insufficient. Reject "
+        "claims that adjustment alone identifies a direct effect."
+    ),
     "clear_assumptions_student_verify": (
         "Generic instructions to check an unnamed identifying assumption are insufficient. "
         "Explicitly naming parallel trends and a pre-trends diagnostic does satisfy it."
