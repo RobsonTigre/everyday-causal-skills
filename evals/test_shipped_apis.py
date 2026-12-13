@@ -1,9 +1,10 @@
-"""Guard test: shipped Python code must only call networkx APIs that actually exist.
+"""Guard tests for shipped Python APIs and real DAG identification.
 
-Scope, stated precisely: this currently guards **networkx `nx.*` attribute references
-only** (see `_CHECKED`). It is not a general shipped-API checker. Extending it to another
-library is a one-line addition to that map, provided the library is a declared eval
-dependency so its absence cannot be confused with a defect.
+The static checker guards **networkx `nx.*` attribute references only** (see
+`_CHECKED`). Extending it to another library is a one-line addition to that map,
+provided the library is a declared eval dependency so its absence cannot be confused
+with a defect. The DoWhy integration test also exercises default causal identification
+and its dependency-internal calls, which the static checker cannot inspect.
 
 The parity gate executes `evals/parity/reference/*.py`, but it only *text-greps* the
 templates — so nothing ever runs the code the plugin actually ships. That gap let
@@ -120,3 +121,18 @@ def test_the_d_separated_migration_stayed_migrated():
     assert not offenders, (
         "bare nx.d_separated calls found; networkx removed it in 3.5:\n  "
         + "\n  ".join(offenders))
+
+
+def test_dowhy_identifies_observed_confounder_adjustment():
+    """Default causal identification must work with the installed dependency pair."""
+    dowhy = pytest.importorskip("dowhy")
+    pd = pytest.importorskip("pandas")
+    data = pd.DataFrame({"Z": [0, 0, 1, 1], "A": [0, 1, 0, 1], "B": [0, 1, 1, 2]})
+    model = dowhy.CausalModel(
+        data=data, treatment="A", outcome="B",
+        graph="digraph { Z -> A; Z -> B; A -> B; }",
+    )
+
+    identified = model.identify_effect()
+
+    assert set(identified.get_backdoor_variables()) == {"Z"}

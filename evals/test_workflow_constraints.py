@@ -345,11 +345,9 @@ def test_sweep_resume_refuses_stale_workflow_measurement(tmp_path, monkeypatch, 
     monkeypatch.setattr(sweep, "REPO_ROOT", tmp_path)
     ledger = sweep.new_ledger("stale-workflow", [str(path)], 5, _CFG, 0, str(config_path), "cli")
     if change == "source":
-        previous = hashlib.sha256()
-        for name in ("scorer.py", "runner.py", "validate_cases.py", "sweep.py"):
-            previous.update(subprocess.check_output(["git", "show", f"HEAD:evals/{name}"]))
-        assert previous.hexdigest() != ledger["fingerprint"]["harness_sha256"]
-        ledger["fingerprint"]["harness_sha256"] = previous.hexdigest()
+        previous = hashlib.sha256(b"previous workflow harness").hexdigest()
+        assert previous != ledger["fingerprint"]["harness_sha256"]
+        ledger["fingerprint"]["harness_sha256"] = previous
     else:
         if change == "policy":
             case["rubric"][0]["required"] = False

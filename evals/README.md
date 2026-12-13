@@ -7,10 +7,10 @@ information cannot live in `docs/` (gitignored) or `evals/config.yaml` (gitignor
 
 ## Interpreter
 
-**Python 3.12.13**, verified as the version under which every declared eval
-dependency resolves and imports — including `econml`, `dowhy`, `mcf`, `scpi-pkg`,
-`pycausalimpact` and `pycausalarima`. 3.13 and 3.14 are the documented fallbacks if a
-future dependency loses 3.12 wheels; `pycausalarima` requires ≥ 3.10 in any case.
+**Python 3.12.14** is the verified offline evaluation interpreter. The evals extra
+pins DoWhy 0.12, NetworkX 3.4.2 and pydot 1.4.2, verified through real DOT-based
+causal identification. DoWhy 0.12 requires Python < 3.13, so Python 3.13 and 3.14
+need a separately verified dependency set before use. `pycausalarima` requires ≥ 3.10.
 
 ## What a measurement needs
 

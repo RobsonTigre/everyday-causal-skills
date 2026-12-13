@@ -55,7 +55,10 @@ evals = [
     "pycausalimpact",
     "pycausalarima; python_version >= '3.10'",
     # Repo-only, absent from the book's list:
-    "dowhy",            # evals/cases/layer3/dag_dowhy_python.yaml
+    "dowhy==0.12",            # evals/cases/layer3/dag_dowhy_python.yaml
+    # DoWhy 0.12 uses d_separated; this NetworkX DOT parser needs pydot's old API.
+    "networkx==3.4.2",
+    "pydot==1.4.2",
 ]
 
 [tool.setuptools]
