@@ -165,3 +165,49 @@ def test_hte_equal_randomization_is_fixed_across_training_folds():
         for strategy in strategies:
             model = DummyClassifier(strategy=strategy).fit([[0], [1], [2]], [0, 1, 1])
             assert model.predict_proba([[3]])[0, 1] == 0.50
+
+
+def test_python_causalarima_reports_one_average_and_its_interval():
+    import pandas as pd
+
+    template = (_REPO_ROOT / "templates/python/timeseries.md").read_text()
+    blocks = re.findall(r"```python\n(.*?)```", template, re.S)
+    prep = next(b for b in blocks if "set_index(" in b)
+    estimator = next(b for b in blocks if "from pycausalarima" in b)
+    data = pd.read_csv(_REPO_ROOT / "evals/data/timeseries_causalarima_l3.csv")
+    scope = {"df": data, "pd": pd}
+    exec(prep, scope)
+    scope["post_start"] = "2023-03-12"
+    exec(estimator, scope)
+    effects = scope["result"].causal_effect
+    assert len(effects) == 30
+    assert scope["avg_effect"] == pytest.approx(effects.mean())
+    assert scope["lower"] < scope["avg_effect"] < scope["upper"]
+
+
+def test_python_causalimpact_fits_both_controls_and_returns_average_interval():
+    import pandas as pd
+    import yaml
+
+    case = yaml.safe_load((_REPO_ROOT / "evals/cases/layer3/timeseries_causalimpact_controls.yaml").read_text())
+    template = (_REPO_ROOT / "templates/python/timeseries.md").read_text()
+    block = next(b for b in re.findall(r"```python\n(.*?)```", template, re.S)
+                 if "from causalimpact import CausalImpact" in b)
+    data = pd.read_csv(_REPO_ROOT / case["dataset"],
+                       parse_dates=["date"], index_col="date")
+    # A false effect in months 31–50 must stop projection before the real intervention.
+    original = pd.read_csv(_REPO_ROOT / "evals/data/timeseries_causalimpact_controls_l3.csv",
+                           parse_dates=["date"], index_col="date")
+    scope = {"df": original, "pre_period": [original.index[0], original.index[49]],
+             "post_period": [original.index[50], original.index[-1]]}
+    with pytest.raises(ValueError, match="placebo"):
+        exec(block, scope)
+    assert "ci" not in scope
+
+    scope["df"] = data
+    exec(block, scope)
+    assert len(scope["innovations"]) <= 40
+    assert 0 < scope["holdout_mape"] < 5
+    expected = case["expected"]
+    assert scope["point_effect"] == pytest.approx(expected["true_effect"], abs=expected["tolerance"])
+    assert scope["ci_lower"] < scope["point_effect"] < scope["ci_upper"]

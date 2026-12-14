@@ -7,7 +7,7 @@
 
 ```r
 # --- Preflight: detect missing packages (does NOT install) ---
-required <- c("CausalImpact", "CausalArima", "zoo", "modelsummary", "tidyverse")
+required <- c("CausalImpact", "CausalArima", "forecast", "zoo", "strucchange", "tseries", "modelsummary", "tidyverse")
 missing  <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing) > 0) {
   cat("Missing R packages:", paste(missing, collapse = ", "), "\n")
@@ -56,15 +56,50 @@ autoplot(ts_data[, "outcome"]) +
 ```r
 # CausalImpact builds a counterfactual using pre-period data and covariates
 # The covariates should NOT be affected by the intervention
+model.args <- list(niter = 1000, nseasons = 1)  # adapt to a known seasonal cycle
+# Pre-specify a fake intervention within the pre-period (here after 60%).
+pre <- window(ts_data, start = pre.period[1], end = pre.period[2])
+cut <- floor(0.6 * nrow(pre))
+placebo <- CausalImpact(pre, index(pre)[c(1, cut)], index(pre)[c(cut + 1, nrow(pre))],
+                       model.args = model.args)
+gap <- placebo$summary[1, ]
+if (gap$AbsEffect.lower > 0 || gap$AbsEffect.upper < 0) {
+  stop("Unsupported projection: pre-treatment placebo failed")
+}
+
+# Hold out the last fifth. Set an acceptable error limit before looking at outcomes.
+train <- floor(0.8 * nrow(pre))
+max_mape <- 5  # illustrative percentage for a positive outcome
+validation <- CausalImpact(pre, index(pre)[c(1, train)], index(pre)[c(train + 1, nrow(pre))],
+                           model.args = model.args)
+held <- validation$series[(train + 1):nrow(pre), ]
+holdout_mape <- 100 * mean(abs(1 - held[, "point.pred"] / held[, "response"]))
+
+# Test one-step training errors after burn-in, excluding the first observation.
+errors <- validation$model$bsts.model$one.step.prediction.errors
+burn <- floor(0.1 * nrow(errors))
+innovations <- colMeans(errors[(burn + 1):nrow(errors), 2:train, drop = FALSE])
+lag <- min(10, floor(length(innovations) / 5))
+lb_p <- Box.test(innovations, lag = lag, type = "Ljung-Box")$p.value
+adf_p <- tseries::adf.test(innovations)$p.value
+kpss_p <- tseries::kpss.test(innovations, null = "Level")$p.value
+cat("Holdout MAPE (%):", holdout_mape, "training Ljung-Box p:", lb_p, "\n")
+cat("Training ADF p:", adf_p, "KPSS p:", kpss_p, "\n")
+if (holdout_mape > max_mape || lb_p < 0.05 || kpss_p < 0.05) {
+  stop("Unsupported projection: check forecast accuracy and training errors")
+}
+if (adf_p >= 0.05) {
+  # Joint non-rejection is inconclusive. Never require ADF rejection alone.
+  message("Inconclusive unit-root screen. The local-level model also passed ",
+          "the placebo, holdout and innovation checks. Stop if instability remains unresolved.")
+}
+
+# Only now use the entire pre-period to estimate the average effect.
 impact <- CausalImpact(
   data        = ts_data,
   pre.period  = pre.period,
   post.period = post.period,
-  model.args  = list(
-    niter       = 1000,   # MCMC iterations
-    nseasons    = 52,     # seasonal component (e.g., 52 for weekly)
-    season.duration = 1
-  )
+  model.args  = model.args
 )
 
 # Summary of causal effect
@@ -109,7 +144,11 @@ ca_fit <- CausalArima(
   nboot   = 1000                     # bootstrap iterations for inference
 )
 
-# Summary
+# A nonseasonal fit returns only p, d, q. Check the order names before
+# interpreting seasonal terms or choosing residual test degrees of freedom.
+fitted_order <- forecast::arimaorder(ca_fit$model)
+seasonal_fit <- "Frequency" %in% names(fitted_order)
+print(fitted_order)
 summary(ca_fit)
 
 # Extract the numeric temporal average effect for programmatic use (summary() above
@@ -130,18 +169,6 @@ cat("95% CI for temporal average effect:", avg_effect_ci, "\n")
 # Plot shows: original, pointwise effect, cumulative effect
 plot(impact)
 
-# --- Extract posterior predictive checks ---
-# Compare predicted vs actual in pre-period
-impact_data <- as_tibble(impact$series) %>%
-  mutate(date = index(ts_data))
-
-# Pre-period fit check: if MAPE > 5%, the counterfactual projection is unreliable
-pre_data <- impact_data %>%
-  filter(date <= pre.period[2])
-
-cat("Pre-period MAE:", mean(abs(pre_data$response - pre_data$point.pred), na.rm = TRUE), "\n")
-cat("Pre-period MAPE:", mean(abs((pre_data$response - pre_data$point.pred) / pre_data$response), na.rm = TRUE) * 100, "%\n")
-
 # --- CausalArima: model diagnostics ---
 # Residual autocorrelation inflates confidence — CIs may be too narrow
 if (exists("ca_fit")) {
@@ -149,9 +176,8 @@ if (exists("ca_fit")) {
 }
 
 # --- Posterior tail-area probability ---
-# p-value: probability of observing the effect under the null
+# This model-based tail area cannot establish causation.
 cat("Posterior tail-area probability:", impact$summary$p[1], "\n")
-cat("Probability of causal effect:", 1 - impact$summary$p[1], "\n")
 ```
 
 ## Results Table

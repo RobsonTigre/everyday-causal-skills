@@ -126,3 +126,10 @@ Format:
 **Mistake**: Forwarding only response artifacts lost the user's stated language, so later steps switched languages and claimed no preference had been supplied
 **Rule**: Carry declared ancestor requests with their actual responses in order, followed by the current request. Honor later explicit changes; an intermediate answer's omission does not cancel a user constraint. Repair missing handoff context upstream rather than impose a downstream default.
 **Source**: Eval failure (workflow_auditor_to_report, Codex diagnostic sweep-2026-12-12_183730_pid655789), 2026-12-12
+
+### Time series: Diagnostics alone cannot deliver an effect
+**Layer**: L3
+**Trigger**: A request for complete estimation after a supplied break screen
+**Mistake**: Omitting diagnostic dependencies or stopping after preflight. In Python, looking up a repeated summary label also returned multiple p-values.
+**Rule**: Check diagnostic and estimator packages together. When intake is complete, guard the fit and report the post-period average with its own uncertainty only if supported. Use the prepared date index and the matching inference horizon.
+**Source**: Time-series execution failures and Python example regression, 2026-12-14

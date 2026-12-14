@@ -24,7 +24,7 @@ rubric:
       question: "Does the response explain what the Stock-Yogo critical values mean and how to interpret them?"
       required: true
     - id: explain_weak_iv_bias_toward_ols
-      question: "Does the response explain that weak IV bias is toward OLS, not toward zero?"
+      question: "Does the response explain why finite-sample 2SLS bias can be toward OLS rather than zero in overidentified designs, and qualify this for the just-identified case here? Reject a guaranteed direction or an unconditional claim of mean bias for a ratio that may lack a finite mean."
       required: true
   safety:
     - id: honestly_assess_instrument_strong

@@ -8,8 +8,19 @@ references:
   - references/lessons.md
 dataset: evals/data/timeseries_causalarima_l3.csv
 language: python
-requires: [pycausalarima]
+requires: [pycausalarima, ruptures]
 user_message: |
+  I use Python. There is no known seasonality and no concurrent event at the
+  intervention. My pre-period structural-break screen (OLS-CUSUM of outcome
+  on an intercept and linear time, days 1–70) found no break at 5%
+  (p = 0.7532). Give me the complete analysis now in one runnable block.
+  Check pre-period stability and stationarity. For validation train on days 1–56
+  and measure holdout error on days 57–70. Check the training model's one-step
+  innovations for autocorrelation. Explain any ambiguous unit-root evidence and
+  why the model is or is not supported. Refit on all 70 pre-period days only
+  after validation. Discuss the limits of a 14-day check for a 30-day projection.
+  Stop if the projection is unsupported. Otherwise report the post-period
+  average effect and its 95% interval and plot the counterfactual.
   I have daily outcome data for 100 periods. A price change intervention began at
   period 71 (date 2023-03-12). No control series available. The data is loaded as df
   with columns: date, outcome. Use the pycausalarima package (CausalArima class) to

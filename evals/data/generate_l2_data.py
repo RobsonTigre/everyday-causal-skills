@@ -139,7 +139,7 @@ def generate_dag_mbias():
 generate_dag_mbias()
 
 
-# --- Time series: CausalImpact with control series (L3) ---
+# --- CausalImpact: retain the original for teaching and the failed pre-period placebo ---
 np.random.seed(2030)
 n_periods = 80
 treatment_time = 51
@@ -164,6 +164,17 @@ df = pd.DataFrame({
 })
 df.to_csv("evals/data/timeseries_causalimpact_controls_l3.csv", index=False)
 print(f"CausalImpact controls L3: {n_periods} periods, treatment at {treatment_time}, true effect = {true_effect}")
+
+
+# Stable controls for estimation. Only the outcome changes at the intervention.
+rng = np.random.default_rng(2032)
+control1 = rng.normal(50, 4, n_periods)
+control2 = rng.normal(30, 3, n_periods)
+outcome = 100 + 1.2 * (control1 - 50) + 0.8 * (control2 - 30) + rng.normal(0, 1.5, n_periods)
+outcome[treatment_time - 1:] += true_effect
+pd.DataFrame({
+    "date": dates, "outcome": outcome, "control1": control1, "control2": control2,
+}).round(3).to_csv("evals/data/timeseries_causalimpact_stable_l3.csv", index=False)
 
 
 # --- Time series: CausalArima single series (L3) ---

@@ -264,6 +264,13 @@ script.
 
 **Goal**: A decision-grade `roi.md` an executive can read in five minutes.
 
+In the executive answer and one-pager, explain both amounts in the study's
+units and time period. Incremental profit is the extra profit caused by the
+program above what the same population would have earned without the program.
+Breakeven is the smallest effect whose projected present value covers all
+investment costs under the stated assumptions. At that point net value is
+zero. Explain the separate safety buffer as a decision rule for rollout.
+
 Write `roi.md` to the project folder with, in order:
 
 1. **Header**: project, date, method/estimand, currency, language.

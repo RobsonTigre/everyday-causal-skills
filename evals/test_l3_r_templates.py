@@ -114,6 +114,7 @@ def test_causalarima_template_runs_against_its_own_case_fixture():
         f"{date_fix_line}\n"
         'intervention_date <- as.Date("2023-03-12")\n'
         f"{arima_block}\n"
+        'stopifnot(identical(names(fitted_order), c("p", "d", "q")), !seasonal_fit)\n'
         'cat(sprintf("ESTIMATE:%f\\n", mean(ca_fit$causal.effect)))\n'
         'cat(sprintf("CI_LOWER:%f\\n", avg_effect_ci[1]))\n'
         'cat(sprintf("CI_UPPER:%f\\n", avg_effect_ci[2]))\n'
@@ -146,6 +147,8 @@ def test_causalarima_template_runs_against_its_own_case_fixture():
 
 
 def test_causalimpact_controls_template_runs_against_its_own_case_fixture():
+    import yaml
+
     prep = _data_prep_block()
     # Documented adaptation only: the template's placeholder covariate names for this
     # case's real column names. Same substitution SKILL.md already asks a model to make.
@@ -162,20 +165,28 @@ def test_causalimpact_controls_template_runs_against_its_own_case_fixture():
 
     impact_block = _block_containing("CausalImpact(")
     script = (
-        f"{_preflight_block()}\n"
+        f"suppressPackageStartupMessages({{\n{_preflight_block()}\n}})\n"
         f"{prep}\n"
-        f"{impact_block}\n"
+        f"set.seed(123)\n{impact_block}\n"
+        # The two stationarity tests are inconclusive here. Require corroborating checks.
+        'stopifnot(adf_p >= 0.05, kpss_p >= 0.05, lb_p >= 0.05)\n'
+        'stopifnot(length(innovations) <= 40, holdout_mape > 0, holdout_mape < 5)\n'
+        'stopifnot(impact$summary$AbsEffect.lower[1] < impact$summary$AbsEffect[1],\n'
+        '          impact$summary$AbsEffect[1] < impact$summary$AbsEffect.upper[1])\n'
         'cat(sprintf("ESTIMATE:%f\\n", impact$summary$AbsEffect[1]))\n'
     )
 
-    case = {"dataset": "evals/data/timeseries_causalimpact_controls_l3.csv",
-            "language": "r", "requires": ["CausalImpact", "zoo"]}
-    expected = {"true_effect": 5.0, "tolerance": 2.5,
-                "must_include": ["pre_treatment", "confidence_interval"]}
+    case = yaml.safe_load((_REPO_ROOT / "evals/cases/layer3/timeseries_causalimpact_controls_r.yaml").read_text())
+    assert case["dataset"] == "evals/data/timeseries_causalimpact_stable_l3.csv"
+    stopped = _execute_code(
+        script, language="r", dataset_path="evals/data/timeseries_causalimpact_controls_l3.csv")
+    assert not stopped["ran"] and stopped["estimate"] is None, stopped
+    assert "placebo" in stopped["error"], stopped
+
     result = _score_layer3(
         f"```r\n{script}```\n\nChecked pre treatment fit and CausalImpact reports a "
         "95 percent confidence interval around the absolute effect.",
-        expected, case)
+        case["expected"], case)
 
     assert result["runs_without_error"] is True, result
     assert result["estimation_accurate"] is True, result

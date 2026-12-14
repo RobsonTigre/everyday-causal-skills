@@ -1836,3 +1836,23 @@ def test_run_wave_diagnostic_sweep_ignores_fail_fast():
 
 if __name__ == "__main__":
     _run_all()
+
+
+def test_selected_l3_preflight_reports_unloadable_diagnostics(tmp_path):
+    paths = []
+    for lang in ("python", "r"):
+        path = tmp_path / f"{lang}.yaml"
+        path.write_text(f"language: {lang}\nrequires: [missing_{lang}_diagnostic]\n")
+        paths.append(path)
+    problems = " ".join(sweep.validate_l3_dependencies(paths))
+    for lang in ("python", "r"):
+        assert f"missing_{lang}_diagnostic" in problems
+    assert not sweep.validate_l3_dependencies([])
+
+
+def test_r_preflight_uses_the_executor_selected_by_the_scorer(tmp_path, monkeypatch):
+    path = tmp_path / "r.yaml"
+    path.write_text("language: r\nrequires: [stats]\n")
+    monkeypatch.setenv("EVAL_RSCRIPT", str(tmp_path / "absent-Rscript"))
+    assert "absent-Rscript" in " ".join(sweep.validate_l3_dependencies([path]))
+    assert sweep._executor_versions()["rscript"] == "unknown"

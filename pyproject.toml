@@ -47,12 +47,14 @@ evals = [
     # ship code the book runs — the two must not drift.
     "everyday-causal-skills-evals[parity]",
     "pandas<3",         # pycausalimpact uses pandas APIs removed in 3.x
+    "statsmodels==0.14.6",  # pycausalimpact passes alpha to get_forecast, rejected in 0.15
     "scipy",
     "scikit-learn",
     "mcf",
     # Imports as `causalimpact`. NOT the unrelated `causalimpact` distribution,
     # which has a different API and inverted effect-bound labels.
     "pycausalimpact",
+    "ruptures",
     "pycausalarima; python_version >= '3.10'",
     # Repo-only, absent from the book's list:
     "dowhy==0.12",            # evals/cases/layer3/dag_dowhy_python.yaml

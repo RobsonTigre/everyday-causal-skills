@@ -18,6 +18,7 @@ required = {
     "seaborn": "seaborn",
     "statsmodels": "statsmodels",
     "scipy": "scipy",
+    "ruptures": "ruptures",
 }
 missing = [pip for mod, pip in required.items()
            if importlib.util.find_spec(mod) is None]
@@ -78,6 +79,40 @@ print(f"Pre-treatment:  {pre_start} to {pre_end} ({len(df[pre_start:pre_end])} o
 print(f"Post-treatment: {post_start} to {post_end} ({len(df[post_start:post_end])} obs)")
 ```
 
+## Estimation — CausalArima (no controls)
+
+Use the sorted date index from Data Preparation. Run this final fit only after
+pre-period diagnostics support projection.
+
+```python
+from pycausalarima import CausalArima
+import pandas as pd
+
+dates = df.index
+intervention_date = pd.Timestamp(post_start)
+
+ca = CausalArima(
+    y=df['outcome'].values,
+    dates=dates,
+    intervention_date=intervention_date,
+    auto=True,           # auto-select ARIMA order
+    ic='aic',            # information criterion
+    alpha=0.05
+)
+result = ca.fit()
+
+# Summary: point, cumulative, and temporal average causal effects
+print(ca.summary())
+
+# The last horizon covers the entire post-period. Use the standard error
+# of that average under normal inference, not the last point's uncertainty.
+avg_effect = result.norm.average[-1]
+margin = 1.96 * result.norm.sd_average[-1]
+lower, upper = avg_effect - margin, avg_effect + margin
+print(f"Temporal average effect: {avg_effect:.3f} (95% CI {lower:.3f} to {upper:.3f})")
+print(f"Average effect, two-sided p-value: {result.norm.pvalue_avg_bidirectional[-1]:.4f}")
+```
+
 ## Estimation — CausalImpact
 
 ```python
@@ -89,13 +124,39 @@ from causalimpact import CausalImpact
 # Example: data = df[["outcome", "control1", "control2"]]
 data = df[["outcome", "control1", "control2"]]
 
+# Pre-specify a fake intervention within the pre-period (here after 60%).
+pre = data.loc[pre_period[0]:pre_period[1]]
+cut = int(0.6 * len(pre))
+placebo = CausalImpact(pre, [pre.index[0], pre.index[cut - 1]], [pre.index[cut], pre.index[-1]])
+gap = placebo.summary_data["average"]
+if not gap["abs_effect_lower"] <= 0 <= gap["abs_effect_upper"]:
+    raise ValueError("Unsupported projection: pre-treatment placebo failed")
+
+# Hold out the last fifth. Set an acceptable error limit before looking at outcomes.
+from statsmodels.stats.diagnostic import acorr_ljungbox
+train = int(0.8 * len(pre))
+max_mape = 5.0  # illustrative percentage for a positive outcome
+validation = CausalImpact(pre, [pre.index[0], pre.index[train - 1]], [pre.index[train], pre.index[-1]])
+actual = pre["outcome"].iloc[train:]
+predicted = validation.inferences.loc[actual.index, "preds"]
+holdout_mape = 100 * (1 - predicted / actual).abs().mean(skipna=False)
+
+# One-step errors from training, excluding initialization, test remaining serial dependence.
+innovations = validation.trained_model.filter_results.standardized_forecasts_error[0, 1:train]
+lag = min(10, len(innovations) // 5)
+lb_p = acorr_ljungbox(innovations, lags=[lag]).lb_pvalue.iloc[0]
+print(f"Holdout MAPE: {holdout_mape:.2f}%, training Ljung-Box p: {lb_p:.4f}")
+if not (holdout_mape <= max_mape and lb_p >= 0.05):
+    raise ValueError("Unsupported projection: check forecast accuracy and training errors")
+
+# Only now use the entire pre-period to estimate the average effect.
 ci = CausalImpact(data, pre_period, post_period)
 
 # Print the summary report
 print(ci.summary())
 print(ci.summary(output="report"))
 
-# Extract numerical results
+# pycausalimpact provides interval bounds, no abs_effect_sd row.
 point_effect = ci.summary_data["average"]["abs_effect"]
 ci_lower = ci.summary_data["average"]["abs_effect_lower"]
 ci_upper = ci.summary_data["average"]["abs_effect_upper"]
@@ -173,7 +234,7 @@ plt.show()
 ## Diagnostics — Pre-Intervention Fit
 
 ```python
-# Pre-period MAPE: < 3% excellent, 3-5% acceptable, > 5% unreliable counterfactual
+# Descriptive ITS residuals cannot establish out-of-sample forecast accuracy.
 pre_mask = df_its["date"] < intervention_date
 pre_residuals = residuals[pre_mask]
 

@@ -148,9 +148,9 @@ Single source of truth for all causal inference methods supported by this plugin
 
 **Data needs**: Time series with many pre-treatment observations (at least 30-50). For CausalImpact: additional control series that were NOT affected by the treatment.
 
-**R packages**: `CausalImpact` (Bayesian structural time series), `CausalArima` (ARIMA-based)
+**R packages**: `CausalImpact` (Bayesian structural time series), `CausalArima` (ARIMA-based), `forecast`, `strucchange`, `tseries`
 
-**Python packages**: `pycausalimpact` (Python port of CausalImpact — installs as `pycausalimpact`, imports as `causalimpact`; not the unrelated `causalimpact` distribution), `pycausalarima`
+**Python packages**: `pycausalimpact` (Python port of CausalImpact — installs as `pycausalimpact`, imports as `causalimpact`; not the unrelated `causalimpact` distribution), `pycausalarima`, `ruptures`
 
 **Key diagnostics**: Pre-period fit (MAPE), residual diagnostics (autocorrelation, normality), Ljung-Box test, comparison with placebo intervention dates, comparison with control series.
 

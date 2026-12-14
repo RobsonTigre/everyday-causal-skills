@@ -272,6 +272,10 @@ def _eval_python() -> str:
     return os.environ.get("EVAL_PYTHON", "python3")
 
 
+def _eval_rscript() -> str:
+    return os.environ.get("EVAL_RSCRIPT", "Rscript")
+
+
 def _executor_versions() -> dict:
     """The interpreters that ran generated L3 code — NOT this orchestrator.
 
@@ -290,7 +294,7 @@ def _executor_versions() -> dict:
     except Exception:  # noqa: BLE001
         out["eval_python"] = "unknown"
     try:
-        proc = subprocess.run(["Rscript", "--version"], capture_output=True,
+        proc = subprocess.run([_eval_rscript(), "--version"], capture_output=True,
                               text=True, timeout=30)
         out["rscript"] = (proc.stdout or proc.stderr).strip().splitlines()[0]
     except Exception:  # noqa: BLE001
@@ -398,7 +402,7 @@ def _declared_dependency_versions() -> dict:
                 "error=function(e) paste0(p,'=missing'))), collapse='\\n'))"
                 % ",".join(f"'{p}'" for p in r_pkgs))
         try:
-            proc = subprocess.run(["Rscript", "-e", expr], capture_output=True,
+            proc = subprocess.run([_eval_rscript(), "-e", expr], capture_output=True,
                                   text=True, timeout=120)
             for line in proc.stdout.strip().splitlines():
                 if "=" in line:
@@ -671,11 +675,12 @@ RELEASE_CONFIG = "evals/config.release.yaml"
 _MIN_EVAL_PYTHON = (3, 10)  # pycausalarima requires >= 3.10
 
 
-def _l3_python_requires() -> list[str]:
+def _l3_python_requires(paths=None) -> list[str]:
     """Import names declared by `requires:` on Python-executed L3 cases."""
     req: set[str] = set()
-    layer3 = REPO_ROOT / "evals" / "cases" / "layer3"
-    for path in sorted(layer3.glob("*.yaml")):
+    if paths is None:
+        paths = (REPO_ROOT / "evals/cases/layer3").glob("*.yaml")
+    for path in paths:
         try:
             case = yaml.safe_load(path.read_text()) or {}
         except Exception:  # noqa: BLE001
@@ -686,7 +691,26 @@ def _l3_python_requires() -> list[str]:
     return sorted(req)
 
 
-def validate_eval_python() -> list[str]:
+def validate_l3_dependencies(paths: list[Path], *, python_checked: bool = False) -> list[str]:
+    """Check just the selected execution cases before spending a live call."""
+    python = [] if python_checked else _l3_python_requires(paths)
+    problems = validate_eval_python(python) if python else []
+    r = sorted({pkg for path in paths for pkg in _r_requires(path)})
+    if r:
+        expr = ("p <- commandArgs(trailingOnly=TRUE); "
+                "cat(p[!vapply(p, requireNamespace, logical(1), quietly=TRUE)], sep=', ')")
+        try:
+            proc = subprocess.run([_eval_rscript(), "-e", expr, *r], capture_output=True,
+                                  text=True, timeout=120, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            problems.append(f"Rscript could not check {r}: {exc}")
+        else:
+            if proc.stdout.strip():
+                problems.append(f"R cannot load declared L3 packages: {proc.stdout.strip()}")
+    return problems
+
+
+def validate_eval_python(required: list[str] | None = None) -> list[str]:
     """The executor must exist, be recent enough, and IMPORT every declared L3 package.
 
     Importability, not distribution presence: system Python carries a `causalimpact
@@ -707,7 +731,8 @@ def validate_eval_python() -> list[str]:
         "        res['imports'][n] = f'{type(e).__name__}: {e}'[:120]\n"
         "print(json.dumps(res))\n"
     )
-    required = _l3_python_requires()
+    if required is None:
+        required = _l3_python_requires()
     try:
         proc = subprocess.run([interp, "-c", probe, json.dumps(required)],
                               capture_output=True, text=True, timeout=300)
@@ -1748,6 +1773,10 @@ def main() -> int:
     print("Preflight…")
     try:
         preflight_static(config, backend, strict_warnings=bool(release))
+        paths = [REPO_ROOT / c["path"] for c in ledger["cases"].values() if c["layer"] == 3]
+        problems = validate_l3_dependencies(paths, python_checked=bool(release))
+        if problems:
+            raise RuntimeError("; ".join(problems))
     except Exception as e:  # noqa: BLE001
         print(f"PREFLIGHT FAILED (static checks, no model was called): {e}")
         print(_preflight_failure_note(ledger_path))

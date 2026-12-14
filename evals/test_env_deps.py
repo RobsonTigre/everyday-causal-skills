@@ -181,3 +181,12 @@ def test_causalimpact_resolves_to_pycausalimpact():
         "The `causalimpact` distribution has a different API (needs .run(), has no "
         "summary_data) and inverted effect-bound labels."
     )
+
+
+@pytest.mark.parametrize("method", ["causalarima", "causalimpact_controls"])
+@pytest.mark.parametrize("suffix, packages", [("", {"ruptures"}), ("_r", {"strucchange", "tseries"})])
+def test_timeseries_diagnostics_are_declared(method, suffix, packages):
+    case = yaml.safe_load((_LAYER3 / f"timeseries_{method}{suffix}.yaml").read_text())
+    assert packages <= set(case["requires"])
+    template = (_R_TEMPLATES if suffix else _PY_TEMPLATES) / "timeseries.md"
+    assert all(f'"{name}"' in template.read_text().split("required", 1)[1].split("missing")[0] for name in packages)

@@ -71,83 +71,18 @@ ci_placebo.plot()
 
 **Plain language**: The statistical model you're using captures the patterns in your data before the treatment happened. If the model can't predict the pre-treatment outcomes well, there's no reason to trust its counterfactual prediction after treatment.
 
-**Formal statement**: The fitted model M closely approximates the true data-generating process in the pre-treatment period. For CausalImpact, the one-step-ahead prediction errors in the pre-treatment period are small and well-behaved (white noise). Formally: MAPE_pre = (1/T_0) * sum(|Y_t - Yhat_t| / |Y_t|) is small, and residuals are approximately iid normal.
+**Formal statement**: Forecast errors on withheld pre-treatment observations
+measure out-of-sample performance. One-step training innovations should show
+no systematic dependence over time. Multi-step forecast errors may share shocks.
 
-**Testable?**: Yes. Check model fit statistics and residual diagnostics in the pre-treatment period.
-
-**How to test**:
-
-R:
-```r
-library(CausalImpact)
-
-# Run CausalImpact
-pre_period <- c(start_date, treatment_date - 1)
-post_period <- c(treatment_date, end_date)
-
-impact <- CausalImpact(ts_data, pre_period, post_period)
-
-# 1. Check pre-period fit visually
-plot(impact)
-# The first panel shows observed vs predicted. In the pre-period,
-# the predicted (blue) line should closely track the observed (black).
-
-# 2. Extract pre-period prediction errors
-pre_data <- impact$series[index(impact$series) < treatment_date, ]
-pre_residuals <- pre_data$response - pre_data$point.pred
-
-# MAPE
-mape <- mean(abs(pre_residuals / pre_data$response), na.rm = TRUE) * 100
-cat("Pre-period MAPE:", round(mape, 2), "%\n")
-# Rule of thumb: MAPE < 5% is good, < 10% is acceptable
-
-# 3. Residual diagnostics
-# Autocorrelation
-acf(pre_residuals, main = "ACF of Pre-Period Residuals")
-
-# Ljung-Box test for autocorrelation
-Box.test(pre_residuals, lag = 10, type = "Ljung-Box")
-# p > 0.05: residuals are white noise (good)
-
-# Normality
-shapiro.test(pre_residuals)
-```
-
-Python:
-```python
-from causalimpact import CausalImpact
-import numpy as np
-from statsmodels.stats.diagnostic import acorr_ljungbox
-from scipy.stats import shapiro
-
-# Run CausalImpact
-ci = CausalImpact(
-    data[['outcome', 'control1', 'control2']],
-    pre_period=[start_date, treatment_date - 1],
-    post_period=[treatment_date, end_date]
-)
-
-# 1. Visual check
-ci.plot()
-
-# 2. Pre-period residuals
-pre_mask = data.index < treatment_date
-pre_observed = data.loc[pre_mask, 'outcome']
-pre_predicted = ci.inferences.loc[pre_mask, 'point_pred']
-pre_residuals = pre_observed - pre_predicted
-
-# MAPE
-mape = np.mean(np.abs(pre_residuals / pre_observed)) * 100
-print(f"Pre-period MAPE: {mape:.2f}%")
-
-# 3. Ljung-Box test for autocorrelation
-lb_test = acorr_ljungbox(pre_residuals.dropna(), lags=10, return_df=True)
-print(lb_test)
-
-# 4. Normality test
-stat, p = shapiro(pre_residuals.dropna())
-print(f"Shapiro-Wilk test: stat = {stat:.4f}, p = {p:.4f}")
-```
+**Testable?** Yes. Use the guarded CausalImpact examples in
+`templates/r/timeseries.md` and `templates/python/timeseries.md`. Choose the
+training split, error limit and placebo window in advance. For positive
+outcomes compare held-out observations with `validation$series[, "point.pred"]`
+in R or `validation.inferences["preds"]` in Python over the same dates.
+Use a scale-appropriate absolute error if outcomes can be zero. Check serial
+dependence on the fitted training model's one-step errors. A low forecast
+error cannot override a failed placebo or residual diagnostic.
 
 **What violation looks like**: The model's predicted values diverge from the actual pre-treatment outcomes. High MAPE (> 10%) in the pre-period. Residuals show strong autocorrelation (significant Ljung-Box test) or non-normality. The pre-period confidence bands are wide, indicating the model is uncertain even in the period it was trained on.
 
@@ -163,7 +98,7 @@ print(f"Shapiro-Wilk test: stat = {stat:.4f}, p = {p:.4f}")
 
 **Formal statement**: The pre-treatment time series {Y_t : t < T_0} is weakly stationary (or has been transformed to be stationary): E[Y_t] = mu and Cov(Y_t, Y_{t+h}) = gamma(h) for all t. If the series has a unit root, it should be differenced before modeling. CausalImpact handles this internally with a local linear trend component, but explicit checking is still recommended.
 
-**Testable?**: Yes. Unit root tests (ADF, KPSS, Phillips-Perron) directly test for stationarity.
+**Testable?**: Yes. ADF and Phillips-Perron test a unit-root null. KPSS tests a stationarity null. Failure to reject both is inconclusive, particularly in short series. Evaluate the fitted dynamics, innovations and held-out forecast before deciding whether the model handles persistence.
 
 **How to test**:
 
@@ -184,7 +119,7 @@ cat("p-value:", adf_test$p.value, "\n")
 kpss_test <- kpss.test(ts_data$outcome[1:pre_period_end])
 cat("KPSS test statistic:", kpss_test$statistic, "\n")
 cat("p-value:", kpss_test$p.value, "\n")
-# p > 0.05: fail to reject → series is stationary (good)
+# p > 0.05: stationarity is not rejected. This alone is inconclusive.
 # p < 0.05: reject → series is non-stationary
 
 # Visual check
@@ -218,7 +153,7 @@ print(f"ADF p-value: {adf_result[1]:.4f}")
 kpss_result = kpss(pre_series, regression='c', nlags='auto')
 print(f"KPSS statistic: {kpss_result[0]:.4f}")
 print(f"KPSS p-value: {kpss_result[1]:.4f}")
-# p > 0.05 → stationary
+# p > 0.05: stationarity is not rejected. This alone is inconclusive.
 
 # Visual check
 fig, axes = plt.subplots(2, 1, figsize=(12, 8))

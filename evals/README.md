@@ -92,7 +92,9 @@ ship code the book runs and the two must not drift.
 
 Run from the repository root with the interpreter set up above. The R execution
 tests also need `Rscript` and the R packages declared by the cases they run,
-including `CausalArima`, `CausalImpact`, and `zoo` for the time-series cases.
+including `CausalArima`, `forecast`, `CausalImpact`, `zoo`, `strucchange` and `tseries` for time series.
+The Python diagnostics use `ruptures` from the evals extra. Sweeps check imports
+and R namespaces for the selected execution cases before live calls.
 
 ```bash
 EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -m pytest -q -p no:cacheprovider \
@@ -197,7 +199,9 @@ Because `from causalimpact import CausalImpact` works under both, installing the
 one fails only when an accessor is touched — and reads like a template bug. Install
 **`pycausalimpact`**. `evals/test_env_deps.py` locks this down: it checks that every
 template's declared pip-name really provides the import-name beside it, and asserts
-specifically that `causalimpact` resolves to `pycausalimpact`.
+specifically that `causalimpact` resolves to `pycausalimpact`. Use the evals extra’s
+`statsmodels==0.14.6` pin. Version 0.15 rejects the `alpha` argument that
+`pycausalimpact` passes during forecasting, even though imports succeed.
 
 R's `CausalImpact` (Google/Brodersen) is a separate, correct implementation and is
 unaffected by any of the above.

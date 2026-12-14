@@ -113,6 +113,28 @@ permission to ask a second first-turn question.
 
 **First-turn minimum deliverable**:
 
+Address risks already disclosed in the first answer, before the single question.
+
+- If a variable could be a confounder or mediator, recommend mapping a causal
+  graph with `/causal-dag` before choosing an estimator or adjustment set. A
+  prior common cause may need adjustment. Controlling for a later consequence
+  can remove part of the total effect. This is design advice, not a saved plan.
+- With partial rollout, explain novelty. First encounters can briefly change
+  behavior relative to repeated use. For users who saw only the old version,
+  randomize switching versus staying only if another exposure is possible.
+  Exclude prior new-version users from both arms. A first-use experiment
+  instead requires new participants who have seen neither version.
+- With voluntary uptake, explain how volunteers could have different outcomes
+  even without treatment, such as drivers expecting higher earnings. A direct
+  comparison mixes selection with impact. Distinguish eligibility, actual
+  uptake and any broader rollout.
+  When early access uses a threshold, name the **first discriminating check**
+  and say how it changes the choice. For example, inspect actual uptake just
+  above and below the cutoff before rollout. Without an adoption jump, drop
+  fuzzy RDD. A jump supports exploring a local effect under continuity and
+  exclusion, while a citywide effect still needs a credible comparison over
+  time. Make the check the single follow-up if it is the key unknown.
+
 **When recommending:** Explain the identifying logic in plain language, name the provisional downstream `/causal-*` skill, and state the data preparation that skill would require. Describe those requirements without turning them into an additional task alongside the single follow-up question. For example, a provisional staggered-DiD handoff names `/causal-did` and describes a unit-period panel containing unit ID, period, treatment-start date or treatment indicator, outcome, and comparison-group status.
 
 **When no design is justified yet:** State that the available information does not currently justify a causal estimate of the requested effect. Explain which assumptions are unsupported or contradicted by the study facts, distinguishing missing information from evidence against a design. Do not provide a method-specific implementation handoff or preparation checklist.

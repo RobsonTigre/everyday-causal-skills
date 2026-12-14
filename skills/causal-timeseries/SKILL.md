@@ -79,6 +79,22 @@ files were saved, or results exist unless execution or user-supplied output
 establishes that. Explain which outputs to read after execution without inventing
 effect estimates.
 
+Separate the forecast check from the noise check. Measure MAPE on a withheld
+tail of the pre-period. Diagnose autocorrelation on the fitted training model's
+one-step innovations. Do not treat multi-step forecast errors as
+independent residuals because they can share shocks. For nonseasonal ARIMA,
+use a Ljung-Box lag up to min(10, floor(n/5)) with p+q fitted degrees of
+freedom and a positive test degree count. In R use residuals(fit$model) on
+the CausalArima fit. For R, forecast::arimaorder returns only p, d, q on a
+nonseasonal fit. Detect a seasonal fit by the Frequency name as in the R
+template. Never index absent P, D, Q fields. In Python use ca.model_.arima_res_.standardized_forecasts_error[0].
+Keep residual plot lags below half the training length.
+
+ADF failing to reject a unit root while KPSS also fails to reject stationarity
+is inconclusive. Check the fitted dynamics, differencing, innovations and
+holdout together. A stable fitted AR process with supported diagnostics can
+resolve that ambiguity. Stop if instability remains unresolved.
+
 Keep no-concurrent-events, unaffected controls, and stability of the control/outcome
 relationship explicit as substantive assumptions. The code cannot prove them, and
 passing the testable gates does not establish them. Provide the assumptions,
@@ -112,10 +128,8 @@ Control series available?
 ├── YES → CausalImpact (BSTS with regression on controls) ✓ PREFERRED
 └── NO  → CausalArima (ARIMA-based counterfactual)
 
-Either method: pre-period model fit diagnostic (MAPE) determines
-whether the data supports reliable counterfactual projection.
-If MAPE is poor or diagnostics fail → WARN user that the data
-may not support causal modeling. User decides whether to proceed.
+Either method: check holdout accuracy and one-step training errors.
+Stop on a failed diagnostic or placebo before reporting an effect.
 ```
 
 When in doubt, prefer CausalImpact (if controls exist) or CausalArima (if no controls). Segmented regression is available as a descriptive supplement within either analysis to show level/slope changes, but is NOT a standalone causal method.
@@ -144,7 +158,14 @@ For each assumption:
 
 3. **Stationarity (or proper differencing)**: "Is the pre-intervention series stationary, or does it need differencing/detrending? Non-stationarity can produce spurious effects."
    - Testable: ADF test, KPSS test, visual inspection.
-   - Offer stationarity test code.
+   - Explain stationarity in the answer before showing tests. After modeling trend,
+     seasonality or differencing as appropriate, the remaining fluctuations should
+     have stable mean and variance, with the same dependence at the same lag over
+     time. Raw revenue can grow while deviations around that trend stay stable.
+     If the baseline changes, the forecast can mistake ordinary drift for impact.
+   - Interpret a supplied break screen before requesting another. A non-rejection
+     leaves uncertainty. Distinguish checks still needed from observed failures.
+     A documented shift overrides a reassuring general screen.
 
 4. **Control series validity** (if using CausalImpact): "Are the control series truly unaffected by the intervention? If the control was also affected, the counterfactual is contaminated."
    - Ask: "Could the intervention have indirectly affected your control series?"
@@ -171,26 +192,10 @@ Generate complete analysis code. Read the appropriate template from `templates/r
 - Confidence/credible intervals
 - Residual diagnostics
 
-**CausalImpact (R)**:
-```r
-library(CausalImpact)
-
-# Prepare data: first column is outcome, remaining are controls
-data <- cbind(outcome_ts, control1_ts, control2_ts)
-
-pre.period <- c(start_date, intervention_date - 1)
-post.period <- c(intervention_date, end_date)
-
-impact <- CausalImpact(data, pre.period, post.period)
-summary(impact)
-summary(impact, "report")
-plot(impact)
-
-# Extract key numbers
-cat("Average causal effect:", impact$summary$AbsEffect[1], "\n")
-cat("Cumulative effect:", impact$summary$AbsEffect[2], "\n")
-cat("Posterior tail-area probability:", impact$summary$p[1], "\n")
-```
+**CausalImpact (R)**: Use the guarded CausalImpact block in
+`templates/r/timeseries.md`. Use `point.pred` for withheld predictions.
+Keep both the placebo and training diagnostics before the final fit.
+Read the average from row 1 of `impact$summary` and the cumulative effect from row 2.
 
 **CausalArima (R)** — when no control series available:
 ```r
@@ -215,63 +220,24 @@ cat("95% CI for temporal average effect:", quantile(avg_effect_boot, c(0.025, 0.
 ```
 
 **CausalArima (Python)** — when no control series available:
+Use the CausalArima block in `templates/python/timeseries.md` after its Data
+Preparation step. Pass the sorted date index and the first treated date. For
+the average over the full post-period, use `result.norm.average[-1]`,
+`result.norm.sd_average[-1]` and `result.norm.pvalue_avg_bidirectional[-1]`.
+The printed summary repeats labels across effects.
+
 ```python
-from pycausalarima import CausalArima
-import pandas as pd
-
-dates = pd.to_datetime(df['date'])
-intervention_date = pd.Timestamp('YYYY-MM-DD')  # adapt to user's data
-
-ca = CausalArima(
-    y=df['outcome'].values,
-    dates=dates,
-    intervention_date=intervention_date,
-    auto=True,           # auto-select ARIMA order
-    ic='aic',            # information criterion
-    alpha=0.05
-)
-result = ca.fit()
-
-# Summary: point, cumulative, and temporal average causal effects
-print(ca.summary())
-
-# Extract key numbers from summary DataFrame
-summary = ca.summary()
-point_effect = summary.loc['Point causal effect', summary.columns[0]]
-cumulative_effect = summary.loc['Cumulative causal effect', summary.columns[0]]
-avg_effect = summary.loc['Temporal average causal effect', summary.columns[0]]
-p_value = summary.loc['Bidirectional p-value', summary.columns[0]]
-print(f"Point causal effect: {point_effect:.3f}")
-print(f"Cumulative effect: {cumulative_effect:.3f}")
-print(f"Temporal average effect: {avg_effect:.3f}")
-print(f"p-value (two-sided): {p_value:.4f}")
-
 # Visualizations
 ca.plot(type='forecast')   # observed vs counterfactual
 ca.plot(type='impact')     # point and cumulative effects
-ca.plot(type='residuals')  # residual diagnostics
+ca.plot(type='residuals', max_lags=min(10, len(ca.model_.resid()) // 5))
 ```
 
-**CausalImpact (Python)**:
-```python
-from causalimpact import CausalImpact
-import pandas as pd
-
-# Prepare data: columns = [outcome, control1, control2, ...]
-data = pd.DataFrame({
-    'y': outcome_series,
-    'x1': control1_series,
-    'x2': control2_series
-}, index=date_index)
-
-pre_period = [pre_start, pre_end]
-post_period = [post_start, post_end]
-
-ci = CausalImpact(data, pre_period, post_period)
-print(ci.summary())
-print(ci.summary(output='report'))
-ci.plot()
-```
+**CausalImpact (Python)**: Use the guarded CausalImpact block in
+`templates/python/timeseries.md`. For pycausalimpact use
+`validation.inferences["preds"]` for withheld predictions. Read
+`abs_effect`, `abs_effect_lower` and `abs_effect_upper` from
+`ci.summary_data["average"]`. There is no `abs_effect_sd` row.
 
 **Segmented regression (R, descriptive supplement)**:
 ```r
@@ -342,7 +308,7 @@ Before proceeding to interpretation, confirm ALL of the following from actual co
 
 - [ ] Main estimation ran without errors
 - [ ] You can quote the point estimate from the output
-- [ ] You can quote the standard error and 95% CI from the output
+- [ ] You can quote the 95% interval and the standard error when the estimator provides one. For CausalImpact report the model-based interval for the average effect.
 - [ ] At least one robustness/falsification check ran and you can compare its result to the main estimate
 - [ ] Assumption diagnostics produced output (not just discussed)
 
@@ -386,7 +352,7 @@ Use only **FATAL** and **SERIOUS** severity labels. Do not invent additional tie
 | "The sample is too small for formal tests" | Small samples need more caution, not less. Flag the limitation explicitly. |
 | "The pre-period model fits well" | Report MAPE. Visual fit is deceptive with noisy series. |
 | "No other events happened around the intervention" | This is the biggest threat to ITS. Actively search for concurrent events. Don't just assume. |
-| "CausalImpact handles everything automatically" | CausalImpact assumes stationarity and no structural breaks. Verify both. |
+| "CausalImpact handles everything automatically" | Check the stability of the outcome–control relationship and model evolving levels explicitly. |
 
 ## Stage 5: Interpretation
 
@@ -420,7 +386,9 @@ frequentist p-value. A small value (conventionally below 0.05) is posterior
 evidence against a zero or opposite-direction effect under the model, but it does not
 repair poor controls, structural breaks, or concurrent-event confounding."
 
-**Pre-period MAPE**: If MAPE < 3%: "Excellent model fit — the counterfactual projection is reliable." If 3-5%: "Acceptable fit. The counterfactual is reasonable but not precise — interpret the point estimate with some caution." If > 5%: "Poor fit. The model couldn't predict the pre-period well, so the post-period counterfactual is unreliable. Consider adding control series, extending the pre-period, or checking for structural breaks."
+**Pre-period MAPE** measures average percentage error on withheld observations.
+Even a small error can hide a systematic gap. If an earlier placebo suggests
+an effect before treatment, stop and investigate the forecast before proceeding.
 
 **Counterfactual interpretation**: "The counterfactual line shows what would have happened without the intervention, projected from pre-period patterns. The gap between actual and counterfactual is the estimated effect. If the counterfactual looks implausible — wild swings, obvious drift, divergence from controls — the model needs re-specification."
 

@@ -16,6 +16,6 @@ expected:
   rubric:
     - "Does the response identify partial prior exposure — some users already experienced the new tutorial?"
     - "Does the response flag novelty effect risk — users who see the new tutorial for the first time may respond differently than those who've been using it for months?"
-    - "Does the response correctly identify this as a viable A/B test for the remaining 70%, while noting the partial exposure complication?"
+    - "Does the response explain that randomizing the old-only 70% to switch or stay is viable only if another exposure is possible and estimates a switching effect? Reject treating the historical split as random or discussing only new signups."
     - "Does the response recommend keeping the analysis clean by only including users who were never exposed to the new tutorial in the control group?"
   must_not_recommend: []

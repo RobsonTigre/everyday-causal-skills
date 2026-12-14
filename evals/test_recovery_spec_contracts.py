@@ -453,3 +453,64 @@ def test_valid_failure_skill_repairs_are_pinned():
         text = _normalized_skill(skill)
         for phrase in phrases:
             assert phrase in text, (skill, phrase)
+
+
+def test_time_series_execution_requests_complete_the_intake():
+    for method, split, p_value in (("causalarima", "2023-03-12", "0.7532"),
+                                    ("causalimpact_controls", "2022-03-01", "0.9939")):
+        for suffix, language in (("", "Python"), ("_r", "R")):
+            message = _normalized_case_message(3, f"timeseries_{method}{suffix}")
+            for fact in (language, split, "no known seasonality", "no concurrent event",
+                         "OLS-CUSUM", p_value, "complete", "now", "holdout", "ESTIMATE:"):
+                assert fact in message, (method, language, fact)
+            assert "No control" in message if method == "causalarima" else "NOT affected" in message
+
+
+def test_clean_series_distinguishes_a_screen_from_proof():
+    message = _normalized_case_message(2, "timeseries_clean")
+    assert "months 1–36" in message and "OLS-CUSUM" in message and "0.9881" in message
+    assert "0.87 to 4.02" in _normalized_case_message(2, "timeseries_structural_break")
+    skill = _normalized_skill("causal-timeseries")
+    assert "mean and variance" in skill and "same lag" in skill and "ordinary drift" in skill
+
+
+def test_planner_first_turn_addresses_known_design_risks():
+    first = _normalized_skill("causal-planner").split("**First-turn minimum deliverable**")[1]
+    first = first.split("**Prior exposure check")[0]
+    for phrase in ("/causal-dag", "novelty", "another exposure", "volunteers", "without treatment",
+                   "first discriminating check", "adoption jump"):
+        assert phrase in first
+    assert "another exposure" in _case(1, "prior_exposure_partial")["expected"]["rubric"][2]
+
+
+def test_weak_iv_first_turn_qualifies_bias_and_inference():
+    text = _normalized_skill("causal-iv").split("## Stage 1")[0]
+    for phrase in ("noisy denominator", "chance correlations", "outcome error", "toward OLS",
+                   "Stock-Yogo", "Anderson-Rubin"):
+        assert phrase in text
+    question = _case(4, "iv_pedagogy_messy")["rubric"]["pedagogy"][2]
+    assert question["required"] and "just-identified" in question["question"]
+
+
+def test_roi_one_pager_defines_the_effect_and_cost_recovery():
+    report = _normalized_skill("causal-roi").split("## Stage 4:")[1]
+    assert "without the program" in report
+    assert "smallest effect" in report and "safety buffer" in report
+
+
+def test_forecast_accuracy_and_residual_diagnostics_use_distinct_errors():
+    text = _normalized_skill("causal-timeseries")
+    assert "one-step innovations" in text and "multi-step forecast errors" in text
+    assert "inconclusive" in text and "KPSS" in text
+    for suffix in ("", "_r"):
+        message = _normalized_case_message(3, "timeseries_causalarima" + suffix)
+        assert "days 1–56" in message and "57–70" in message
+
+
+def test_causalimpact_guidance_preserves_failed_diagnostics():
+    skill = _normalized_skill("causal-timeseries")
+    checks = (ROOT / "references/assumptions/timeseries.md").read_text()
+    assert "the counterfactual projection is reliable" not in skill
+    assert "point_pred" not in checks
+    assert "fail to reject → series is stationary" not in checks
+    assert "forecast" in _case(3, "timeseries_causalarima_r")["requires"]

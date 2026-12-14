@@ -36,6 +36,29 @@ If diagnostic results are unavailable, explain this conditional plan while reque
 
 For weak identification, apply this guidance throughout the stages and when using reference recommendations. The severity warning stops reliance on ordinary 2SLS inference; it does not prohibit weak-instrument-robust uncertainty assessment, conditional on the instrument's validity.
 
+Teach the mechanism in the first answer, even when estimation must wait.
+
+- With one instrument, IV divides the reduced form by the first stage. A small,
+  noisy denominator can amplify sampling error or flip the sign. In a
+  just-identified model the ratio may have no finite mean.
+- Always explain the contrast with overidentification, including **why** the
+  pull is toward OLS rather than zero. Several weak instruments can fit chance
+  correlations with treatment noise in the sample. If that noise is correlated
+  with the outcome error, the fitted treatment inherits some of the same
+  confounding as OLS. This can bias finite-sample 2SLS toward OLS. It predicts
+  neither a fixed direction for one estimate nor a mean bias for the
+  single-instrument ratio above.
+- Explain Stock-Yogo critical values with the matching classical statistic,
+  instrument count, endogenous variable count and chosen limit. For example,
+  exceeding a maximal-size cutoff rejects weakness defined by excessive false
+  rejections of a nominal 5% test under the table's assumptions. Falling short
+  leaves that risk unresolved. Do not apply classical cutoffs to a robust or
+  clustered F. A relative-bias table may be unavailable with one instrument.
+- Show how an Anderson-Rubin confidence set works. For each candidate effect b,
+  test the excluded instruments jointly in a regression of Y − bD on them
+  and the controls, using covariance appropriate to the design. Keep all values
+  not rejected at 5% for a 95% set. It may be unbounded or disconnected.
+
 ## Stage 1: Setup
 
 **If a plan document from /causal-planner is provided**: Extract the study design (treatment, population, outcome, data structure, language) directly from the plan. Do not re-ask questions the planner already answered. Acknowledge the plan and build on it.
@@ -244,7 +267,7 @@ Use only **FATAL** and **SERIOUS** severity labels. Do not invent additional tie
 | "We don't need robustness checks -- the main result is strong" | Strong results without robustness checks are more suspicious, not less. |
 | "The sample is too small for formal tests" | Small samples need more caution, not less. Flag the limitation explicitly. |
 | "The instrument is probably valid" | Exclusion restriction is untestable. You need an economic argument, not a feeling. |
-| "First-stage F is close to 10" | Stock-Yogo critical values exist for a reason. Report the exact F and compare. |
+| "First-stage F is close to 10" | Report the statistic and its assumptions. Use a compatible strength test and explain its limits. |
 | "IV gives us the ATE" | IV gives the LATE (complier effect). State who the compliers are. |
 
 ## Stage 5: Interpretation
@@ -297,7 +320,7 @@ Use the Write tool. Tell the user where files are saved.
 
 ## Common Issues
 
-- **Weak instruments**: First-stage F-statistic below 10 signals a weak instrument. Report the F-stat and apply all three weak-identification elements from Quality Standards.
+- **Weak instruments**: A first-stage F below 10 triggers scrutiny. Report the F-stat and apply all three weak-identification elements from Quality Standards.
 - **Exclusion restriction asserted without argument**: The instrument must affect the outcome only through the treatment. This is untestable — require the user to articulate the economic or theoretical argument.
 - **Multiple endogenous variables with insufficient instruments**: The order condition requires at least as many instruments as endogenous regressors. Check before estimating.
 

@@ -77,7 +77,7 @@ Once you have the estimate, `/causal-auditor` stress-tests the analysis: could s
 | `/causal-sc` | Synthetic control with donor weighting, pre-fit diagnostics, and placebo tests |
 | `/causal-matching` | Propensity score matching, IPW, and doubly-robust estimators with balance diagnostics |
 | `/causal-hte` | Heterogeneous treatment effects with Causal Forest, DML, and policy learning (policytree) |
-| `/causal-timeseries` | Interrupted time series and CausalImpact with pre-period validation |
+| `/causal-timeseries` | Interrupted time series and CausalImpact with holdout checks and a stop when the pre-treatment placebo fails |
 | `/causal-auditor` | Stress-test any completed analysis against five categories of threats to validity |
 | `/causal-roi` | Translate an estimated causal effect into money — incremental ROI, breakeven, projection waterfall, and a ship/kill/size verdict |
 | `/causal-report` | Compile your analysis into a structured report — business, academic, or hybrid mode — with tables, figures, and method summaries |
