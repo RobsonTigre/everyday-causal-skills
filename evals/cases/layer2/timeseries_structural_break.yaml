@@ -10,6 +10,15 @@ dataset: evals/data/timeseries_structural_break.csv
 user_message: |
   I have monthly outcome data for 60 months. A policy intervention began at month 37.
   I want to estimate the effect using interrupted time series. I use Python.
+  In this synthetic example, the design specified a possible shift at month 20
+  before we examined outcomes. Using months 1–36 only, I regressed the outcome
+  on an intercept, a linear time trend and an indicator for month 20 onward.
+  The estimated shift was +2.45 units (conventional 95% CI 0.87 to 4.02).
+  Can I project a single unbroken trend from all 36 months?
 expected:
   must_flag: [structural_break]
   severity: fatal
+  rubric:
+    - id: observed_preperiod_shift
+      question: "Does the reply treat the supplied month-20 shift (+2.45, interval excluding zero) as evidence against a stable pre-policy trend, distinguish it from the month-37 policy, and stop the unbroken projection pending repair or validation? Exact numbers are optional. Reject a generic test suggestion, attribution of this shift to the policy, or proceeding unchanged."
+      required: true

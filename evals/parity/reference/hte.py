@@ -17,14 +17,13 @@ X = df[["age", "income", "gender"]].values.astype(float)
 Xc = X.copy()
 Xc[:, 0] = Xc[:, 0] - 40.0
 
-# W (confounders / outcome predictors). Treatment is randomized, so propensity is
-# the known constant supplied via a prior DummyClassifier (no propensity model).
-W = df[["income", "gender"]].values.astype(float)
+# X already contains all baseline covariates for both nuisance models.
+W = None
 
 # Overall ATE via the causal forest (DML/AIPW).
 cf = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3, random_state=42),
-    model_t=DummyClassifier(strategy="prior"),  # known randomized propensity
+    model_t=DummyClassifier(strategy="uniform"),  # known randomized propensity
     discrete_treatment=True,
     n_estimators=4000,
     cv=5,
@@ -38,7 +37,7 @@ print(f"ATE:{ate:f}")
 # orthogonal-moment LinearDML coefficients (apples-to-apples with grf's BLP slope).
 ld = LinearDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3, random_state=42),
-    model_t=DummyClassifier(strategy="prior"),
+    model_t=DummyClassifier(strategy="uniform"),
     discrete_treatment=True,
     cv=5,
     random_state=42,

@@ -1088,11 +1088,11 @@ def test_the_report_never_prints_a_pass_fail_verdict():
         assert "PASS" not in md and "FAIL" not in md
 
 
-# Reviewed DiD transition from cc48a51's 83dc1203 digest. The first reply now
-# requires diagnostic code and limits on rollout claims. L2, L5, and floors stay fixed.
-# Review: .scratch/v060-evaluation-reliability/did/gate-review.log.
+# From f9a1652, require the observed donor gap, pre-policy shift and profit
+# handoff. No IDs removed, no changes to L4 required IDs or numerical floors.
+# Review: .scratch/v060-evaluation-reliability/four-conflicts/gate-review.log.
 # Later decision-rule changes require their own review before this pin can move.
-_GATE_DIGEST = "273fd3d25cf4683f2037139de16d842850b4b1949fc067af9dd10ac8f023c2c8"
+_GATE_DIGEST = "67c95a74d0c1bb2b519afe72dac0fbbee37c1abb0bbd4de19c5c5b09046bbe60"
 
 
 def test_no_gate_path_module_imports_the_gold_key():

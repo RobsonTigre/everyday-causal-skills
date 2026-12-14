@@ -43,15 +43,19 @@ You guide users through a complete heterogeneous treatment effect analysis follo
 3. "Is your outcome continuous or binary?" → if binary, add scale warnings
 4. "Do you have pre-specified subgroup hypotheses, or are you exploring?" → labels the analysis
 
-**X vs W decision aid (MUST present to user)**:
+**X vs W decision aid (explain using the user's software)**:
+
+In R's [grf causal forest](https://grf-labs.github.io/grf/reference/causal_forest.html), `X` contains baseline covariates and `W` is the treatment assignment. In a randomized experiment supply the known propensity in `W.hat`. Distinguish candidate effect modifiers from baseline predictors used for precision.
+
+For Python's EconML DML estimators, treatment is `T`. The following table uses EconML notation.
 
 | Category | Goes in... | Meaning |
 |----------|-----------|---------|
 | **W (confounders)** | Nuisance models only | Affects both treatment AND outcome. Needed for identification. |
 | **X (effect modifiers)** | CATE model | Might change the SIZE of the treatment effect. |
-| **Both X and W** | Both stages | Variable is a confounder AND might moderate the effect. **When in doubt, include in both.** |
+| **Confounder and potential modifier** | X | DML nuisance models also use X. Avoid duplicating the variable in W. |
 
-**Platform note**: In `grf`, all covariates go in one matrix X — there is no separate W argument. `grf` handles confounding control internally. In `econml`, X and W are separate arguments — putting a confounder only in X (not W) biases estimates.
+When interpreting supplied results, explain the completed screening and validation in order. Use the supplied estimates and uncertainty, identify missing evidence, and keep the variable-importance and deployment cautions. Do not claim fresh execution. The implementation steps below apply when generating or running a new analysis.
 
 **Pre-flight checks (before proceeding to Stage 2)**:
 - **Sample size**: n < 2,000 → emit SERIOUS warning, recommend LinearDML with pre-specified interactions only
@@ -97,7 +101,7 @@ Generate complete analysis code. Read the appropriate template from `templates/r
 
 **IMPORTANT — Template adherence**: Copy the code pattern from the appropriate template exactly, then adapt only variable names to match the user's data. Do not restructure the code, use alternative function APIs, or improvise. The templates have been tested; deviations introduce bugs.
 
-**Non-negotiable**: the variable-importance caveat (`cat`/`print` lines right after `variable_importance()` / `feature_importances_`) and the policy deployment disclaimer (`cat`/`print` lines right after the policy tree's predictions) are part of the code pattern, not optional narration. Include them verbatim by running the copied code — do not summarize them, promise to add them, or state them only in prose instead of executing the lines that print them.
+**When implementing an analysis**, the variable-importance caveat (`cat`/`print` lines right after `variable_importance()` / `feature_importances_`) and the policy deployment disclaimer (`cat`/`print` lines right after the policy tree's predictions) are part of the code pattern, not optional narration. Include them verbatim by running the copied code — do not summarize them, promise to add them, or state them only in prose instead of executing the lines that print them.
 
 **Two-pass approach (always follow this order)**:
 
@@ -109,7 +113,7 @@ Generate complete analysis code. Read the appropriate template from `templates/r
 2. **Causal Forest** (primary estimator):
    - Only skip if LinearDML finds no signal AND n < 2,000
    - Branch on RCT vs observational for propensity handling:
-     - RCT: supply known propensity (`W.hat = rep(0.5, n)` in R, `DummyClassifier` in Python)
+     - RCT: supply the design probability. For equal binary randomization use `W.hat = 0.50` in R or `DummyClassifier(strategy="uniform")` in Python.
      - Observational: let the forest estimate propensity internally
 
 **Always include**:
@@ -125,8 +129,8 @@ Generate validation code from templates. Full sequence:
    - If "mean.forest.prediction" not significant: forest may be fitting noise
    - If "differential.forest.prediction" not significant: heterogeneity not detected at this sample size
 
-1. **BLP (Best Linear Predictor)**:
-   - Significant beta = confirmed heterogeneity
+1. **BLP (best linear projection in R)**:
+   - A significant modifier slope supports linear heterogeneity. Exploratory findings need independent validation.
    - Non-significant beta = "cannot detect heterogeneity at this sample size," NOT "no heterogeneity"
    - The ATE may still be significant — always check `average_treatment_effect()`
 
@@ -159,9 +163,11 @@ Generate validation code from templates. Full sequence:
 
 ## Verification Gate
 
-Before proceeding to interpretation, confirm ALL of the following from actual code output:
+For interpretation-only requests, interpret supplied summaries immediately. Report only supported findings, flag missing checks (such as stability) and explain the limits. Omit unavailable fields from Stage 5 and stop before policy advice unless requested.
 
-- [ ] LinearDML ran and coefficients reported
+For a new analysis, confirm ALL of the following from actual code output:
+
+- [ ] The pilot best linear projection (R) or LinearDML (Python) ran and coefficients were reported
 - [ ] Causal Forest ran without errors
 - [ ] Calibration test result reported (R) or ATE inference reported (Python)
 - [ ] BLP result reported with interpretation

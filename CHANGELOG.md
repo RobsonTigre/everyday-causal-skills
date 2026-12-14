@@ -70,7 +70,7 @@ All notable changes to this plugin are documented here. The format is based on
   gate digests separately.
 - **Per-criterion L2 rubric gate.** L2 rubric entries are now
   `{id, question, required}` objects, the judge returns one answer per criterion
-  instead of a single collapsed mean, and 34 criteria across eight cases are
+  instead of a single collapsed mean, and 36 criteria across ten cases are
   gated individually at ≥4/5 valid runs (`layer2.rubric_required_rate`).
   Detection, severity and every required criterion must pass independently. The
   verdict reports each criterion's rate and whether it gated.

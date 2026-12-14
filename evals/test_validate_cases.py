@@ -863,6 +863,8 @@ expected:
 #: add a question to the judge prompt, moving the model's answers to the ones that do.
 #: This is the committed copy of the list; `tasks/todo.md` is gitignored.
 APPROVED_L2_CRITERIA = {
+    "sc_poor_prefit": ["observed_donor_gap"],
+    "timeseries_structural_break": ["observed_preperiod_shift"],
     "dag_clean_confounder": ["backdoor_parental_path", "identifiable_design",
                              "minimal_parental_adjustment_set"],
     "dag_frontdoor": ["complete_mediation_no_affinity_to_visits",
@@ -890,7 +892,7 @@ APPROVED_L2_CRITERIA = {
 }
 
 
-def test_shipped_l2_cases_declare_the_34_required_criteria():
+def test_shipped_l2_cases_declare_the_36_required_criteria():
     """The release gate is only as real as the cases behind it.
 
     Asserts the exact id list per case and that every entry gates, so a rename, a
@@ -907,9 +909,9 @@ def test_shipped_l2_cases_declare_the_34_required_criteria():
         demoted = [r.get("id") for r in rubric if r.get("required") is not True]
         assert not demoted, (name, "not required", demoted)
         total += len(rubric)
-    assert total == 34, total
+    assert total == 36, total
 
-    # No ninth case grew a rubric without being added to the approved list above.
+    # Every case with a rubric must appear in the approved list above.
     declared = {p.stem for p in root.glob("*.yaml")
                 if ((yaml.safe_load(p.read_text()) or {}).get("expected") or {}).get("rubric")
                 or (yaml.safe_load(p.read_text()) or {}).get("rubric")}

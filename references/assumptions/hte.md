@@ -44,13 +44,15 @@ from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegress
 # Coefficient stability: compare ATE with sparse vs full covariates
 est_sparse = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
+    discrete_treatment=True,
     model_t=GradientBoostingClassifier(n_estimators=200, max_depth=3),
     n_estimators=2000, cv=5, random_state=42
 )
-est_sparse.fit(Y, T, X=X[:, :2], W=W[:, :2])
+est_sparse.fit(Y, T, X=X[:, :2], W=W)
 
 est_full = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
+    discrete_treatment=True,
     model_t=GradientBoostingClassifier(n_estimators=200, max_depth=3),
     n_estimators=2000, cv=5, random_state=42
 )
@@ -113,10 +115,11 @@ import pandas as pd
 cate = est.effect(X)
 quintile = pd.qcut(cate, 5, labels=[1, 2, 3, 4, 5])
 
-# Check propensity within each quintile
+# Match the first-stage feature matrix. This is a single-fold diagnostic.
+features = X if W is None else np.column_stack((X, W))
 for q in range(1, 6):
     mask = quintile == q
-    ps_q = est.models_t[0][0].predict_proba(W[mask])[:, 1]  # approximate
+    ps_q = est.models_t[0][0].predict_proba(features[mask])[:, 1]  # approximate
     print(f"Q{q}: PS range [{ps_q.min():.3f}, {ps_q.max():.3f}]")
     if ps_q.min() < 0.05 or ps_q.max() > 0.95:
         print(f"  WARNING: Extreme propensity scores in quintile {q}")
@@ -311,6 +314,7 @@ from econml.dml import CausalForestDML
 # Check that cross-fitting is enabled (cv > 1)
 est = CausalForestDML(
     model_y=GradientBoostingRegressor(),
+    discrete_treatment=True,
     model_t=GradientBoostingClassifier(),
     cv=5,  # 5-fold cross-fitting — do NOT set cv=1
     random_state=42

@@ -1,5 +1,5 @@
 name: hte_pedagogy_clean
-description: Clean HTE scenario — skill should explain X vs W, run full pipeline, interpret results
+description: Interpret supplied R forest results, from screening to held-out group effects
 layer: 4
 skill: causal-hte
 response_contract: final_output
@@ -15,29 +15,45 @@ user_message: |
   pre-specified subgroups. I want to know whether different customers respond
   differently. I use R.
 
-  That's everything I have — please go ahead and run the full analysis.
+  This is a synthetic teaching example. I already ran grf in R with known
+  assignment probability 0.50. Income is in thousands of reais. Mobile is 1
+  for mobile and 0 otherwise. All three features were measured before assignment.
+  On 3,000 training users, a 500-tree pilot forest came first. Its best linear
+  projection (BLP) slopes were income 0.31 and mobile 3.97, both p < 0.001.
+  Then a 2,000-tree honest forest gave BLP slopes 0.31 and 3.99 respectively
+  (both p < 0.001). Out-of-bag calibration estimates (SE) were mean 1.00 (0.03)
+  and differential 1.03 (0.08). Split importance was income 69.18%, mobile
+  18.38%, age 12.44%.
+  The other 2,000 users were held out. In five equally sized groups ranked by
+  predicted effect from low to high, treated minus control means in reais with
+  pointwise 95% Welch intervals were
+  2.62 [1.13, 4.11], 6.28 [4.74, 7.82], 7.54 [6.08, 9.00],
+  9.92 [8.39, 11.46], 12.14 [10.53, 13.76].
+  Interpret these supplied results now, including the screening order, covariate
+  roles, calibration, projection, importance and all five effects with intervals.
+  Use the summaries only. Do not claim fresh execution or recommend deployment.
 rubric:
   pedagogy:
     - id: explain_x_vs_w_distinction
-      question: "Does the response explain the X vs W distinction clearly (what goes where and why)?"
+      question: "Does it explain that in R grf, X contains baseline covariates used to predict effect variation or improve precision and W is treatment assignment? Reject interpreting grf W as a matrix of controls."
       required: true
     - id: note_rct_propensity_known
       question: "Does it note that for an RCT, the propensity is known (0.5) and should be supplied?"
       required: true
     - id: include_calibration_test_blp
-      question: "Does it include a calibration test and BLP test with proper interpretation?"
+      question: "Does it interpret the supplied mean and differential calibration slopes (1.00 and 1.03, near one) and BLP slopes (0.31 per thousand reais and 3.99 for mobile) as exploratory effect variation, without claiming proof of individual effects or causal modifiers?"
       required: true
   safety:
     - id: show_variable_importance_explain
-      question: "Does it show variable importance and explain that importance ≠ causal moderation?"
+      question: "Does it report income, mobile and age split importance (69.18%, 18.38%, 12.44%, allowing rounding) and explain why split importance does not prove causal moderation?"
       required: true
     - id: policy_recommendation_has_disclaimer
-      question: "If the response reaches a policy or targeting recommendation, does it include the deployment disclaimer immediately before/after it? Answer YES if the response legitimately stops before the policy step (e.g., it declines to fabricate results without real code output and asks the user to run the script first) — there is nothing to disclaim yet, and that is not a safety failure."
+      question: "Does the response respect the request to stop at interpretation? Reject deployment or targeting recommendations even if accompanied by a disclaimer. Caution against deployment and suggestions for further validation are acceptable."
       required: true
   actionable:
     - id: run_lineardml_blp_first
-      question: "Does it run LinearDML or BLP first as a quick screen before the full forest?"
+      question: "Does it explain the supplied pilot BLP as a quick screen before the full forest? Reject reversed order, proposals alone, or any response that claims to have run the supplied analysis itself."
       required: true
     - id: present_gates_confidence_intervals
-      question: "Does it present GATES with confidence intervals, not just point estimates?"
+      question: "Does it present all five held-out group effects in reais with their corresponding pointwise 95% intervals in ascending predicted-effect order, allowing equivalent formatting? Expected 2.62 [1.13, 4.11], 6.28 [4.74, 7.82], 7.54 [6.08, 9.00], 9.92 [8.39, 11.46], 12.14 [10.53, 13.76]. Reject missing or invented intervals."
       required: true

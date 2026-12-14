@@ -49,15 +49,22 @@ df = pd.read_csv("data.csv")
 #
 # KEY DISTINCTION (econml-specific):
 # - W enters ONLY the first-stage nuisance models (propensity + outcome)
-# - X enters the second-stage CATE model
-# - A variable can (and often should) be in BOTH X and W
-# - When in doubt, include the variable in both X and W
-# - Putting a confounder only in X (not W) biases estimates
+# - X enters both nuisance models and the second-stage CATE model
+# - Keep a confounder that may modify effects in X
+# - Use W for additional baseline adjustment variables
+# - Set W to None when X includes all required adjustment variables
 # - Putting a variable only in W means it cannot drive heterogeneity
 Y = df["outcome"].values
 T = df["treatment"].values
 X = df[["age", "income", "gender"]].values  # Effect modifiers
-W = df[["age", "income"]].values            # Confounders (age, income are both)
+W = None                                    # Age and income already enter via X
+
+# Choose once before screening. This example assumes binary 50/50 assignment.
+from sklearn.dummy import DummyClassifier
+treatment_model = DummyClassifier(strategy="uniform")
+# For observational data, use this instead. For unequal randomization, supply
+# a model returning the actual design probabilities.
+# treatment_model = GradientBoostingClassifier(n_estimators=200, max_depth=3)
 ```
 
 ## Step 1: LinearDML first pass (interpretable coefficients)
@@ -67,7 +74,8 @@ W = df[["age", "income"]].values            # Confounders (age, income are both)
 # Gives "for each unit increase in age, the treatment effect changes by beta."
 ldml = LinearDML(
     model_y=GradientBoostingRegressor(n_estimators=100, max_depth=3),
-    model_t=GradientBoostingClassifier(n_estimators=100, max_depth=3),
+    discrete_treatment=True,
+    model_t=treatment_model,
     cv=5,                  # 5-fold cross-fitting (do NOT turn this off)
     random_state=42
 )
@@ -80,27 +88,14 @@ print(ldml.summary())
 
 ## Step 2: Causal Forest (nonparametric CATE estimation)
 
-### For RCT data (known propensity):
+Use the treatment model selected in data preparation throughout.
 ```python
-# If treatment was randomly assigned, supply the known propensity.
-from sklearn.dummy import DummyClassifier
 est = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
-    model_t=DummyClassifier(strategy="prior"),  # Known propensity
+    discrete_treatment=True,
+    model_t=treatment_model,
     n_estimators=2000,
     cv=5,
-    random_state=42
-)
-est.fit(Y, T, X=X, W=W)
-```
-
-### For observational data:
-```python
-est = CausalForestDML(
-    model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
-    model_t=GradientBoostingClassifier(n_estimators=200, max_depth=3),
-    n_estimators=2000,
-    cv=5,                  # Cross-fitting — do NOT bypass this
     random_state=42
 )
 est.fit(Y, T, X=X, W=W)
@@ -221,10 +216,11 @@ rank_idx, eval_idx = train_test_split(np.arange(len(Y)), test_size=0.5,
 # Rank: fit on the ranking half only, then score the evaluation half.
 est_rank = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
-    model_t=GradientBoostingClassifier(n_estimators=200, max_depth=3),
+    discrete_treatment=True,
+    model_t=treatment_model,
     n_estimators=2000, cv=5, random_state=42,
 )
-est_rank.fit(Y[rank_idx], T[rank_idx], X=X[rank_idx], W=W[rank_idx])
+est_rank.fit(Y[rank_idx], T[rank_idx], X=X[rank_idx], W=None if W is None else W[rank_idx])
 priority = est_rank.effect(X[eval_idx])      # built independently of the eval set
 
 # Evaluate: realized treated-minus-control uplift among the top-k% by priority,
@@ -254,7 +250,8 @@ plt.show()
 # Re-run with different seed. Check if variable importance is stable.
 est_check = CausalForestDML(
     model_y=GradientBoostingRegressor(n_estimators=200, max_depth=3),
-    model_t=GradientBoostingClassifier(n_estimators=200, max_depth=3),
+    discrete_treatment=True,
+    model_t=treatment_model,
     n_estimators=2000, cv=5, random_state=999
 )
 est_check.fit(Y, T, X=X, W=W)

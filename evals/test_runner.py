@@ -187,8 +187,9 @@ def test_two_step_workflows_keep_their_prompts_and_result_shape():
             "scores": {"handoff_quality": 1.0, "questions_passed": len(case["rubric"]),
                        "questions_total": len(case["rubric"]),
                        "question_answers": [True] * len(case["rubric"]),
-                       "questions_asked": case["rubric"],
-                       "question_ids": [None] * len(case["rubric"])},
+                       "questions_asked": [q["question"] if isinstance(q, dict) else q for q in case["rubric"]],
+                       "question_ids": (["verified_profit_handoff", None, None, None, None]
+                                        if case["name"] == "workflow_did_to_roi" else [None] * len(case["rubric"]))},
         }
 
 

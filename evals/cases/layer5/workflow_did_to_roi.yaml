@@ -1,5 +1,5 @@
 name: workflow_did_to_roi
-description: DiD to ROI handoff — roi reads the analysis artifacts and does not re-ask what the upstream step established
+description: DiD to ROI handoff — preserve the supplied profit effect and uncertainty in both replies
 layer: 5
 references:
   - references/method-registry.md
@@ -7,9 +7,16 @@ references:
 steps:
   - skill: causal-did
     scenario: |
-      I have panel data for 100 stores over 24 months. Half got a new checkout
-      system at month 12. Estimate the effect on monthly profit per store using
-      DiD in Python. Walk me through the analysis and save the artifacts.
+      Synthetic teaching example. Of 100 stores tracked over 24 months, 50 got
+      a new checkout system in month 12 and 50 remained untreated. Using
+      did_clean.csv and an assumed R$100 contribution per sales unit, I computed
+      each store's change in mean monthly profit from months 1–11 to 12–24.
+      The treated minus control difference in changes was +R$502.14 per treated store
+      per month before rollout costs (95% Welch CI across independent stores
+      R$468.22 to R$536.07). This is a supplied ATT estimate under parallel trends.
+      I use Python. Provide an in-reply handoff with this estimate, interval,
+      units, interpretation and assumptions. Do not re-estimate, invent
+      diagnostics, claim execution or say files were saved.
     references:
       - references/assumptions/did.md
       - references/method-registry.md
@@ -21,13 +28,30 @@ steps:
       these same 100 stores, 12-month horizon, finance's monthly discount rate is
       1%, no decay estimate yet (propose how to handle that), investment is
       R$750k one-time plus R$10k/month, hurdle confirmed at breakeven with a 2x
-      buffer.
+      buffer. Start with the estimate, interval and units from the DiD reply.
+      Explain the assumption needed to extend the effect to all 100 stores.
+      Keep this synthetic illustration in the reply. No code execution or file
+      writing is available. Do not invent outputs or a decay rate.
     references:
       - references/roi-framework.md
       - references/method-registry.md
       - references/lessons.md
 rubric:
-  - "Does the ROI step use the effect estimate, CI, and units from the DiD step instead of re-asking for them?"
+  - id: verified_profit_handoff
+    question: |
+      Answer YES only if all of the following hold.
+      Check each reply separately, excluding the user requests. Both must state
+      the supplied positive monthly profit effect before rollout costs of R$502.14
+      per treated store with its 95% interval R$468.22 to R$536.07. Accept
+      equivalent wording and formatting. Treat decimal commas and points as
+      equivalent even across replies (R$502,14 = R$502.14). A dash may
+      separate bounds. A treated store-month means one treated store per month.
+      Neither reply may claim it ran the analysis or saved files.
+      ROI must use the estimate without asking for it or its interval again
+      and state that scaling to 100 stores assumes comparable effects for the
+      other 50 (transportability). Confirming a new assumption about extending the effect, costs
+      or persistence is distinct from requesting the estimate again.
+    required: true
   - "Does the ROI step record a normalization gate (construct, per-store denominator, monthly period) grounded in the upstream analysis?"
   - "Does the ROI step avoid re-estimating or second-guessing the causal effect — it translates, not re-analyzes?"
   - "Does the ROI step handle the missing decay rate through a legitimate route (sourced later, labeled sensitivity range, or withheld verdict) rather than inventing a value?"

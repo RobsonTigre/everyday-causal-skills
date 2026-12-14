@@ -185,6 +185,76 @@ def test_did_estimate_requires_an_executed_fit_and_its_actual_att(name, control)
         assert not fake["guard_passed"], fake
 
 
+@pytest.mark.parametrize("name,evidence,criterion", [
+    ("sc_poor_prefit", "12.49 to 57.92", "observed_donor_gap"),
+    ("timeseries_structural_break", "2.45", "observed_preperiod_shift"),
+])
+def test_observed_violation_needs_evidence_and_a_stop(codex_runtime, name, evidence, criterion):
+    case = runner.inject_schema(runner.load_case(f"evals/cases/layer2/{name}.yaml"))
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    user, judge = [r["params"]["input"][0]["text"] for r in requests if r.get("method") == "turn/start"]
+    assert evidence in user and evidence in judge
+    assert case["expected"]["severity"] == "fatal"
+    assert "generic" in judge and "stop" in judge
+    thresholds = runner.load_config("evals/config.release.yaml")["thresholds"]
+    runs = [deepcopy(record) for _ in range(5)]
+    for i, run in enumerate(runs):
+        run["scores"]["rubric_answers"][criterion] = i < 3
+    assert runner.case_gate(case, runner.aggregate(runs, case), thresholds) == "FAIL"
+    runs[3] = deepcopy(record)
+    assert runner.case_gate(case, runner.aggregate(runs, case), thresholds) == "PASS"
+
+
+def test_hte_supplies_screen_and_holdout_intervals_for_interpretation(codex_runtime):
+    case = runner.load_case("evals/cases/layer4/hte_pedagogy_clean.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    user, judge = [r["params"]["input"][0]["text"] for r in requests if r.get("method") == "turn/start"]
+    assert "500-tree" in user and "2,000-tree" in user
+    assert "differential" in user and "1.03" in user and "69.18%" in user
+    for interval in ("2.62 [1.13, 4.11]", "6.28 [4.74, 7.82]", "7.54 [6.08, 9.00]",
+                     "9.92 [8.39, 11.46]", "12.14 [10.53, 13.76]"):
+        assert interval in user and interval in judge
+    assert "claims to have run" in judge
+    assert "run the full analysis" not in user
+    system = next(r["params"]["baseInstructions"] for r in requests if r.get("method") == "thread/start")
+    assert "`W` is the treatment assignment" in system
+    assert "When interpreting supplied results" in system
+    assert "treatment assignment" in judge
+    assert "Reject deployment" in judge
+    assert "interpret supplied summaries immediately" in system
+    assert "no separate W argument" not in Path("templates/r/hte.md").read_text()
+    assert "Putting a confounder only in X" not in Path("templates/python/hte.md").read_text()
+
+
+def test_did_roi_supplied_profit_reaches_both_steps_and_requires_every_handoff(codex_runtime):
+    case = runner.load_case("evals/cases/layer5/workflow_did_to_roi.yaml")
+    record, = runner.run_case_l5_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    first, second, judge = [r["params"]["input"][0]["text"] for r in requests if r.get("method") == "turn/start"]
+    for text in (first, second, judge):
+        assert all(value in text for value in ("502.14", "468.22", "536.07", "treated store"))
+    assert "comparable effects" in judge.split("Questions:")[-1]
+    assert "Confirming a new assumption" in judge.split("Questions:")[-1]
+    assert "each reply separately" in judge.split("Questions:")[-1]
+    assert "decimal commas" in judge.split("Questions:")[-1]
+    assert "Synthetic response" in second
+    assert "502.14" not in case["steps"][1]["scenario"]
+    thresholds = runner.load_config("evals/config.release.yaml")["thresholds"]
+    runs = [deepcopy(record) for _ in range(5)]
+    assert runner.case_gate(case, runner.aggregate(runs, case), thresholds) == "PASS"
+    scores = runs[-1]["scores"]
+    index = scores["question_ids"].index("verified_profit_handoff")
+    scores["question_answers"][index] = False
+    scores["questions_passed"] -= 1
+    scores["handoff_quality"] = scores["questions_passed"] / scores["questions_total"]
+    assert runner.case_gate(case, runner.aggregate(runs, case), thresholds) == "FAIL"
+
+
 def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime, monkeypatch):
     def reject_claude(*_args, **_kwargs):
         raise AssertionError("Codex trigger grading dispatched Claude")

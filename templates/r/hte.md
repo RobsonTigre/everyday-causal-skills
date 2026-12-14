@@ -32,11 +32,15 @@ df <- read.csv("data.csv")
 # Y = outcome vector
 # W = treatment vector (binary: 0/1)
 # X = matrix of effect modifiers (variables you think drive heterogeneity)
-#     In grf, ALL covariates go in X — there is no separate W argument.
-#     grf handles confounding control internally via its honest AIPW scoring.
+#     In grf, W is the treatment assignment. Supply known propensity via W.hat.
+#     Include the baseline adjustment set needed for identification.
 #     Include confounders AND effect modifiers in X.
 Y <- df$outcome
 W <- df$treatment
+# Example for equal randomization. Choose the design before screening.
+# Use the actual constant probability for other allocations or NULL for
+# observational data so grf estimates the propensity.
+propensity <- 0.50
 X <- as.matrix(df[, c("age", "income", "gender")])  # Adapt to your variables
 ```
 
@@ -48,7 +52,7 @@ X <- as.matrix(df[, c("age", "income", "gender")])  # Adapt to your variables
 # have a linear relationship with the treatment effect.
 #
 # First, fit a quick causal forest for the projection:
-cf_quick <- causal_forest(X, Y, W, num.trees = 500, seed = 42)
+cf_quick <- causal_forest(X, Y, W, W.hat = propensity, num.trees = 500, seed = 42)
 
 # Project forest CATEs onto a linear model of your effect modifiers
 # This gives "for each unit increase in age, the treatment effect changes by beta"
@@ -60,27 +64,13 @@ print(blp)
 
 ## Step 2: Causal Forest (nonparametric CATE estimation)
 
-### For RCT data (known propensity):
+Use the design selected in data preparation throughout.
 ```r
-# If treatment was randomly assigned, supply the known propensity.
-# This avoids unnecessary estimation noise.
 cf <- causal_forest(
   X, Y, W,
-  W.hat = rep(0.5, length(Y)),  # Known propensity from randomization
+  W.hat = propensity,  # Set the design probability above before fitting the pilot
   num.trees = 2000,
   honesty = TRUE,               # NEVER set to FALSE — required for valid CIs
-  seed = 42
-)
-```
-
-### For observational data:
-```r
-# grf estimates the propensity score and outcome model internally.
-# It uses Robinson/DML-style orthogonalization automatically.
-cf <- causal_forest(
-  X, Y, W,
-  num.trees = 2000,
-  honesty = TRUE,    # NEVER set to FALSE — required for valid CIs
   seed = 42
 )
 ```
@@ -199,10 +189,10 @@ print(clan)
 set.seed(42)
 idx_tr   <- sample(nrow(X), nrow(X) / 2)
 cf_rank  <- causal_forest(X[idx_tr, ], Y[idx_tr], W[idx_tr],
-                          num.trees = 2000, honesty = TRUE, seed = 42)
+                          W.hat = propensity, num.trees = 2000, honesty = TRUE, seed = 42)
 priority <- predict(cf_rank, X[-idx_tr, ])$predictions
 cf_eval  <- causal_forest(X[-idx_tr, ], Y[-idx_tr], W[-idx_tr],
-                          num.trees = 2000, honesty = TRUE, seed = 42)
+                          W.hat = propensity, num.trees = 2000, honesty = TRUE, seed = 42)
 rate <- rank_average_treatment_effect(cf_eval, priority)  # priorities REQUIRED
 print(rate)
 plot(rate, main = "TOC: Targeting Operator Characteristic")
@@ -213,7 +203,7 @@ plot(rate, main = "TOC: Targeting Operator Characteristic")
 ```r
 # Re-run with a different seed. If top-3 important variables change,
 # the heterogeneity signal is unstable.
-cf_check <- causal_forest(X, Y, W, num.trees = 2000,
+cf_check <- causal_forest(X, Y, W, W.hat = propensity, num.trees = 2000,
                           honesty = TRUE, seed = 999)
 varimp_check <- variable_importance(cf_check)
 names(varimp_check) <- colnames(X)

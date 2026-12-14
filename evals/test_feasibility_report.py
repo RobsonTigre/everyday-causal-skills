@@ -327,7 +327,7 @@ def test_shipped_inventory_covers_all_quality_cases_and_excludes_other_layers():
     assert "Outside scope: 150 case(s)" in result.stdout
     for path in (REPO / "evals/cases/layer4").glob("*.yaml"):
         assert f"\n{path.stem} — " in result.stdout
-    assert "run_lineardml_blp_first" in result.stdout
+    assert "hte_pedagogy_clean — no supported tool/input finding" in result.stdout
     assert "report_figures_success — no supported tool/input finding" in result.stdout
     assert "roi_pedagogy_clean — no supported tool/input finding" in result.stdout
 

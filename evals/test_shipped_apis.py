@@ -136,3 +136,32 @@ def test_dowhy_identifies_observed_confounder_adjustment():
     identified = model.identify_effect()
 
     assert set(identified.get_backdoor_variables()) == {"Z"}
+
+
+def test_hte_r_shared_fits_use_the_design_propensity():
+    source = (_REPO_ROOT / "templates/r/hte.md").read_text()
+    for fit in ("cf_quick", "cf_rank", "cf_eval", "cf_check"):
+        call = re.search(rf"{fit}\s*<- causal_forest\((.*?)\)", source, re.DOTALL)
+        assert call and "W.hat = propensity" in call.group(1)
+
+
+def test_hte_binary_treatment_and_optional_controls():
+    template = _python_blocks((_REPO_ROOT / "templates/python/hte.md").read_text())
+    checks = _python_blocks((_REPO_ROOT / "references/assumptions/hte.md").read_text())
+    for source in (template, checks):
+        assert source.count("discrete_treatment=True") == source.count("model_t=") > 0
+    assert "W=W[:, :2]" not in checks
+    assert "predict_proba(W[mask])" not in checks
+    assert "np.column_stack((X, W))" in checks
+
+
+def test_hte_equal_randomization_is_fixed_across_training_folds():
+    from sklearn.dummy import DummyClassifier
+
+    for name in ("templates/python/hte.md", "evals/parity/reference/hte.py"):
+        source = (_REPO_ROOT / name).read_text()
+        strategies = re.findall(r'DummyClassifier\(strategy="(\w+)"\)', source)
+        assert strategies
+        for strategy in strategies:
+            model = DummyClassifier(strategy=strategy).fit([[0], [1], [2]], [0, 1, 1])
+            assert model.predict_proba([[3]])[0, 1] == 0.50
