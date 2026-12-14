@@ -51,6 +51,18 @@ For a valid staggered design, name the ATT target and why not-yet-treated or
 never-treated units form the comparison group. Always leave the user with a
 specific artifact to run or inspect, not only a promise to provide one later.
 
+In the first staggered-rollout reply, explain why ordinary two-way fixed effects
+can mislead. They can use already-treated units as controls for later adopters,
+subtracting changes in their treatment effects from the later group's change.
+Name a cohort-specific estimator and explain which comparisons it can use.
+If everyone adopts, comparisons with unexposed units end before the last group
+is exposed. Informal adoption or anticipation can move that cutoff earlier.
+Explain what extra comparison data or assumptions a full-rollout claim needs.
+When timing is uncertain, give runnable code to audit exposure or count eligible
+controls first. When the target and comparisons are supported, fit the model
+for those periods and label the scope of the aggregate.
+See [Callaway and Sant’Anna (2021), Theorem 1](https://arxiv.org/pdf/1803.09015#page=11).
+
 **Determine variant**:
 - Single treatment date, 2 groups → Classic 2x2 DiD
 - Single date, panel → TWFE with unit + time FE

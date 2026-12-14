@@ -497,6 +497,14 @@ def validate_case(path: Path) -> list[str]:
         execution_mode = case.get("execution_mode", "standard")
         if execution_mode not in ("standard", "exercise"):
             errors.append("L3 execution_mode must be standard or exercise")
+        if "att_control_group" in case and (
+            case["att_control_group"] not in ("never_treated", "not_yet_treated")
+            or lang != "python" or execution_mode != "standard" or not case.get("dataset")
+            or not isinstance(case.get("requires"), list) or "diff_diff" not in case["requires"]
+            or expected.get("true_effect") is None
+        ):
+            errors.append("att_control_group needs never_treated or not_yet_treated, a standard "
+                          "Python panel, diff_diff and a true effect")
         required_output = case.get("required_output")
         if required_output not in (None, "estimate"):
             errors.append("L3 required_output must be estimate when present")
@@ -580,7 +588,7 @@ _SCHEMA: dict[int, tuple[set[str], set[str]]] = {
     1: (set(), {"rubric", "method", "alternative_methods", "must_ask",
                 "must_not_recommend", "must_warn"}),
     2: ({"rubric"}, {"must_flag", "severity", "rubric"}),
-    3: ({"language", "requires", "execution_mode", "required_output"},
+    3: ({"language", "requires", "execution_mode", "required_output", "att_control_group"},
         {"true_effect", "tolerance", "values", "values_tolerance", "code_runs",
          "must_include", "must_not_include", "must_include_code"}),
     4: ({"rubric"}, set()),

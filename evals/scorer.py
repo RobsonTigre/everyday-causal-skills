@@ -1016,7 +1016,8 @@ def _score_layer3(response: str, expected: dict, case: dict) -> dict:
     must_include_code = expected.get("must_include_code", [])
     must_not_results = {t: (t.lower() in code_text) for t in must_not_include}   # True = violation
     code_presence = {t: (t.lower() in code_text) for t in must_include_code}      # False = missing
-    guard_applicable = bool(must_not_include or must_include_code)
+    att_control = case.get("att_control_group")
+    guard_applicable = bool(must_not_include or must_include_code or att_control)
     guard_passed = (
         (not any(must_not_results.values())) and all(code_presence.values())
         if guard_applicable and program is not None else
@@ -1056,7 +1057,16 @@ def _score_layer3(response: str, expected: dict, case: dict) -> dict:
             language=language,
             dataset_path=case.get("dataset"),
             requires=case.get("requires"),
+                att_control=att_control,
         )
+
+    if att_control:
+        # Allow a printed ATT rounded to two decimals. A method name in a comment
+        # or a matching constant without a successful fit cannot satisfy this guard.
+        fitted = exec_result.get("fitted_atts", [])
+        reported = exec_result["estimate"]
+        guard_passed = guard_passed and reported is not None and any(
+            abs(reported - value) <= 0.005 for value in fitted)
 
     required_output_ok = None
     if required_output == "estimate":
@@ -1109,6 +1119,7 @@ def _score_layer3(response: str, expected: dict, case: dict) -> dict:
         "guard_applicable": guard_applicable,
         "must_not_include_results": must_not_results,
         "must_include_code_results": code_presence,
+        **({"fitted_atts": fitted} if att_control else {}),
         "required_output": required_output,
         "required_output_ok": required_output_ok,
         "values_results": values_results,
@@ -1116,7 +1127,7 @@ def _score_layer3(response: str, expected: dict, case: dict) -> dict:
 
 
 def _execute_code(code: str, language: str = "python", dataset_path: str | None = None,
-                  requires: list | None = None) -> dict:
+                  requires: list | None = None, att_control: str | None = None) -> dict:
     """Execute generated code in a subprocess and capture results."""
     import tempfile
 
@@ -1172,12 +1183,35 @@ def _execute_code(code: str, language: str = "python", dataset_path: str | None 
         # built, so relative `evals/data/...` declarations survive the cwd change.
         with tempfile.TemporaryDirectory(prefix="eval-exec-") as workdir:
             script = os.path.join(workdir, f"generated{suffix}")
+            if att_control:
+                # Observe the real estimator inside the disposable Python process.
+                att_file = os.path.join(workdir, os.urandom(16).hex())
+                code = f"""
+from diff_diff import CallawaySantAnna as _EvalCS
+import pandas as _eval_pd
+_panel = _eval_pd.read_csv({abs_dataset!r}, usecols=["first_treat", "time"])
+_last = _panel.first_treat.max()
+_required = {{(g, t) for g, t in zip(_panel.first_treat, _panel.time)
+             if 0 < g <= t and ({att_control!r} == "never_treated" or t < _last)}}
+_eval_fit = _EvalCS.fit
+def _record_fit(self, *args, **kwargs):
+    result = _eval_fit(self, *args, **kwargs)
+    cells = {{(g, t) for g, t in result.group_time_effects if g <= t}}
+    if (self.control_group == {att_control!r} and result.overall_att is not None
+            and cells == _required and cells):
+        with open({att_file!r}, "a") as stream:
+            print(float(result.overall_att), file=stream)
+    return result
+_EvalCS.fit = _record_fit
+""" + code
             with open(script, "w") as f:
                 f.write(code)
             proc = subprocess.run(
                 cmd + [script], capture_output=True, text=True, timeout=180,
                 cwd=workdir,
             )
+            if att_control and os.path.exists(att_file):
+                result["fitted_atts"] = [float(v) for v in Path(att_file).read_text().splitlines()]
         # Extract estimate from output FIRST
         for line in proc.stdout.split("\n"):
             if line.startswith("ESTIMATE:"):

@@ -1088,11 +1088,11 @@ def test_the_report_never_prints_a_pass_fail_verdict():
         assert "PASS" not in md and "FAIL" not in md
 
 
-# Reviewed v0.6.0 Ticket 01 transition from ff39f79's a001661d digest:
-# independently require L5 language evidence and bind question IDs/required flags.
-# Review: .scratch/v060-codex-publication/spec.md and reviews/{spec,standards}.md.
+# Reviewed DiD transition from cc48a51's 83dc1203 digest. The first reply now
+# requires diagnostic code and limits on rollout claims. L2, L5, and floors stay fixed.
+# Review: .scratch/v060-evaluation-reliability/did/gate-review.log.
 # Later decision-rule changes require their own review before this pin can move.
-_GATE_DIGEST = "83dc120380a9182f5ed1813ff0d2eed31df6c7833c76e8577552f0980de2618c"
+_GATE_DIGEST = "273fd3d25cf4683f2037139de16d842850b4b1949fc067af9dd10ac8f023c2c8"
 
 
 def test_no_gate_path_module_imports_the_gold_key():

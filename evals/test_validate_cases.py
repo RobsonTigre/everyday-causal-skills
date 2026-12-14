@@ -97,6 +97,17 @@ def _write(tmp, layer_dir, filename, text):
     return p
 
 
+def test_staggered_att_check_needs_a_python_panel_and_valid_control_group(tmp_path):
+    case = yaml.safe_load(Path("evals/cases/layer3/did_staggered_smoke.yaml").read_text())
+    path = _write(tmp_path, "layer3", case["name"] + ".yaml", yaml.safe_dump(case))
+    assert not validate_case(path) and not warn_case(path)
+    for change in ({"att_control_group": "wrong"}, {"language": "r"}, {"dataset": None},
+                   {"requires": []}, {"requires": "diff_diff"}, {"requires": 2},
+                   {"expected": {"code_runs": True}}):
+        path.write_text(yaml.safe_dump({**case, "att_control_group": "never_treated", **change}))
+        assert any("att_control_group" in e for e in validate_case(path))
+
+
 def test_valid_l4_passes():
     with tempfile.TemporaryDirectory() as t:
         p = _write(t, "layer4", "good_l4.yaml", L4_GOOD)

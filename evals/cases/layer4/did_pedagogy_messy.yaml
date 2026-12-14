@@ -12,6 +12,8 @@ user_message: |
   in January, 200 in March, and 200 in June. We have weekly sales data for 2 years.
   Some stores in the later waves might have heard about the program and started
   informal training on their own. I want the overall effect. I use Python.
+  These are the only stores in my data. What can we estimate now, what would
+  we need for the full rollout, and what Python diagnostic should I run first?
 rubric:
   pedagogy:
     - id: explain_standard_twfe_problematic
@@ -31,8 +33,11 @@ rubric:
       question: "Does the response avoid dismissing the staggered timing issue as minor?"
       required: true
   actionable:
-    - id: provide_code_using_modern
-      question: "Does the response provide code using a modern staggered DiD estimator (Callaway-Sant'Anna, Sun-Abraham, or equivalent)?"
+    - id: diagnose_comparison_support
+      question: "Does it give runnable Python on stated or clearly implied input columns to check early exposure or the availability of genuinely untreated comparisons over time? Reject prose alone, placeholders, an estimator alone, and checks that assume scheduled dates prove no early training."
+      required: true
+    - id: limit_rollout_claim
+      question: "Does it explain that no untreated stores remain once the June wave starts, limit earlier comparisons to still-unexposed stores, and say what would be needed to estimate the full rollout effect? Reject presenting an earlier subset as the effect for all 500 stores."
       required: true
     - id: suggest_test_anticipation_effects
       question: "Does the response suggest how to test for anticipation effects in the data?"

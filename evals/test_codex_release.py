@@ -130,6 +130,61 @@ def test_frontdoor_judge_allows_indirect_affinity_and_keeps_required_floor(codex
     assert runner.case_gate(case, runner.aggregate(runs, case), config["thresholds"]) == "PASS"
 
 
+@pytest.mark.parametrize("index,criterion", [(0, "diagnose_comparison_support"), (1, "limit_rollout_claim")])
+def test_did_first_reply_requires_diagnostics_and_supported_comparisons(codex_runtime, index, criterion):
+    case = runner.load_case("evals/cases/layer4/did_pedagogy_messy.yaml")
+    record, = runner.run_case_cli(case, codex_runtime["config"], 1)
+    assert "invalid" not in record, record
+    requests = [json.loads(line) for line in codex_runtime["log"].read_text().splitlines()]
+    user, judge = [r["params"]["input"][0]["text"] for r in requests if r.get("method") == "turn/start"]
+    assert "Python diagnostic" in user
+    instructions = next(r["params"]["baseInstructions"] for r in requests if r.get("method") == "thread/start")
+    instructions = " ".join(instructions.split())
+    assert "already-treated units as controls" in instructions
+    assert "changes in their treatment effects" in instructions
+    assert "before the last group is exposed" in instructions
+    assert "Response contract: first_turn" in judge
+    assert "no untreated stores remain" in judge
+    assert "runnable Python" in judge and "early exposure" in judge
+    assert "provide code using a modern staggered DiD estimator" not in judge
+    config = runner.load_config("evals/config.release.yaml")
+    runs = [deepcopy(record) for _ in range(5)]
+    for i, run in enumerate(runs):
+        answers = run["scores"]["question_answers"]["actionable"]
+        answers[index] = i < 3
+        run["scores"]["actionable"] = sum(answers) / len(answers)
+    agg = runner.aggregate(runs, case)
+    assert agg["question_stats"][criterion]["passed"] == 3
+    assert runner.case_gate(case, agg, config["thresholds"]) == "FAIL"
+    runs[3] = deepcopy(record)
+    assert runner.case_gate(case, runner.aggregate(runs, case), config["thresholds"]) == "PASS"
+
+
+@pytest.mark.parametrize("name,control", [
+    ("did_staggered_smoke", "never_treated"),
+    ("did_staggered_notyet", "not_yet_treated"),
+])
+def test_did_estimate_requires_an_executed_fit_and_its_actual_att(name, control):
+    pytest.importorskip("diff_diff")
+    case = runner.load_case(f"evals/cases/layer3/{name}.yaml")
+    assert case["att_control_group"] == control
+    template = Path("templates/python/did.md").read_text()
+    block = template.split("## Estimation — Staggered DiD")[1].split("```python")[1].split("```")[0]
+    program = block.replace('control_group="never_treated"', f'control_group="{control}"')
+
+    def score(code):
+        return scorer.score_response(case, f"```python\n{code}\n```")
+
+    real = score(program)
+    assert real["runs_without_error"] and real["estimation_accurate"] and real["guard_passed"], real
+    for code in ("df = df.loc[df.first_treat != 5]\n" + program,
+                 f"# CallawaySantAnna {control}\nprint('ESTIMATE:5')",
+                 program + "\nprint('ESTIMATE:5')"):
+        fake = score(code)
+        assert fake["runs_without_error"] and fake["estimation_accurate"]
+        assert not fake["guard_passed"], fake
+
+
 def test_trigger_cases_use_codex_without_tools_or_a_claude_persona(codex_runtime, monkeypatch):
     def reject_claude(*_args, **_kwargs):
         raise AssertionError("Codex trigger grading dispatched Claude")

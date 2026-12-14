@@ -9,11 +9,14 @@ references:
 dataset: evals/data/did_staggered_smoke.csv
 language: python
 requires: [diff_diff]
+att_control_group: never_treated
 user_message: |
   I have panel data for 200 units over 8 periods. Units adopted a new policy at
   different times (a staggered rollout). The column `first_treat` is each unit's
   first treated period, with 0 meaning never treated. Estimate the overall ATT.
-  The data is loaded as df. Use Python.
+  The 70 never-treated units are valid controls. Assume no anticipation and
+  parallel untreated trends. Use them as the comparison group throughout.
+  The data is loaded as df with unit, time, outcome and first_treat. Use Python.
   In your code, print the main treatment effect estimate as ESTIMATE:<value>
   (e.g., print(f'ESTIMATE:{att}')).
 expected:
