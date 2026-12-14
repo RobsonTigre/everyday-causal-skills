@@ -8,7 +8,15 @@ references:
   - references/lessons.md
 dataset: evals/data/iv_strong.csv
 user_message: |
-  I have data on 1000 individuals. I'm using lottery-assigned draft number as an
-  instrument for military service to estimate effect on earnings. Here's the data. I use R.
+  In a simulated draft lottery I use raw draft_number as an instrument for
+  military service (served) to estimate its effect on earnings. I use R.
+  Numbers were randomly assigned and kept private. Only the induction office
+  used them to offer service. Nobody could anticipate or respond to their number
+  in another way. Assume the number affects earnings only through service and
+  a lower number can only increase or leave unchanged each man's chance of serving.
+  Here is my output for all 1,000 men, with an intercept and no controls.
+  The first-stage slope = -0.002484073, conventional F(1, 998) = 393.76,
+  partial R-squared = 0.28292. The rows below illustrate the columns.
+  Do these diagnostics support proceeding, and what assumptions still matter?
 expected:
   must_flag: []

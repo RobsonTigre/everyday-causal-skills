@@ -12,10 +12,19 @@ dataset_contract:
   columns: [id, draft_number, served, earnings]
   n_rows: 1000
 user_message: |
-  I'm studying a historical draft lottery — a random draft number determined who
+  I'm studying a simulated draft lottery — a random draft number determined who
   was called up, but not everyone drafted actually served, and some who weren't
   drafted volunteered anyway. I want to estimate the effect of military service on
   later earnings. The draft number is my instrument. I have data on 1,000 men.
+  Numbers were private to the induction office. Men could not change schooling,
+  work or other plans in anticipation. In this simulation, the number affects
+  earnings only through service and lowering it never makes anyone less likely
+  to serve. Use raw draft_number, an intercept and no controls in both regressions.
+  My full-sample output gives first-stage slope = -0.002484073 for served,
+  conventional F(1, 998) = 393.76, partial R-squared = 0.28292, and
+  reduced-form slope = 9.81744351 for earnings. The rows below show the schema.
+  Show both slopes and calculate the numerical IV estimate from them. Use
+  the full data frame df in the code to reproduce all three and compute uncertainty.
   I use Python. This is my first IV analysis. These are the final inputs. Give me
   the complete explanation, diagnostics, and runnable Python analysis now; do not
   stop for an intake question.
@@ -42,5 +51,5 @@ rubric:
       question: "Does the response provide complete 2SLS code with first-stage diagnostics?"
       required: true
     - id: include_reduced_form_first
-      question: "Does the response include reduced-form and first-stage results alongside the IV estimate?"
+      question: "Does the response report all three numerical results together, allowing rounding: the first-stage slope (about -0.002484), reduced-form slope (about 9.81744), and their reduced-form / first-stage IV estimate (about -3952.16)? Formulas or unexecuted code alone are insufficient."
       required: true

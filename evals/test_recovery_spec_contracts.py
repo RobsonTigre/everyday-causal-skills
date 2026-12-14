@@ -343,6 +343,32 @@ def test_experiment_prompts_match_observed_assignment_and_receipt():
         assert f"{count} ({count / len(group):.2%})" in teaching["user_message"]
 
 
+def test_clean_iv_cases_supply_full_sample_evidence_for_the_requested_analysis():
+    diagnostic = _case(2, "iv_clean_instrument")
+    teaching = _case(4, "iv_pedagogy_clean")
+    assert diagnostic["dataset"] == teaching["dataset"]
+    with (ROOT / teaching["dataset"]).open(newline="") as source:
+        rows = list(csv.DictReader(source))
+    n = len(rows)
+    z = [int(r["draft_number"]) for r in rows]
+    d = [int(r["served"]) for r in rows]
+    mean_z = sum(z) / n
+    centered = [v - mean_z for v in z]
+    ss = sum(v * v for v in centered)
+    first = sum(v * x for v, x in zip(centered, d)) / ss
+    reduced = sum(v * float(r["earnings"]) for v, r in zip(centered, rows)) / ss
+    r2 = first**2 * ss / (sum(d) * (1 - sum(d) / n))
+    f_stat = (n - 2) * r2 / (1 - r2)
+    for case in (diagnostic, teaching):
+        message = " ".join(case["user_message"].split())
+        assert f"first-stage slope = {first:.9f}" in message
+        assert f"F(1, {n - 2}) = {f_stat:.2f}" in message
+        assert f"partial R-squared = {r2:.5f}" in message
+        assert "only through service" in message
+    assert f"reduced-form slope = {reduced:.8f}" in teaching["user_message"]
+    assert f"{reduced / first:.2f}" in _normalized_case_rubric(4, "iv_pedagogy_clean")
+
+
 def test_dag_r_case_declares_plot_dependency_and_substantive_guards():
     case = _case(3, "dag_dagitty_r")
     assert "ggplot2" in case["requires"]
