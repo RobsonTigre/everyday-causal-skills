@@ -369,6 +369,15 @@ def test_clean_iv_cases_supply_full_sample_evidence_for_the_requested_analysis()
     assert f"{reduced / first:.2f}" in _normalized_case_rubric(4, "iv_pedagogy_clean")
 
 
+def test_iv_teaches_which_estimate_answers_the_users_question():
+    text = _normalized_skill("causal-iv")
+    assert "Use the reduced form" in text
+    assert "Use IV" in text
+    assert "whose treatment changes" in text
+    assert "weighted average of local effects" in text
+    assert "which estimate answers the user's question" in text
+
+
 def test_dag_r_case_declares_plot_dependency_and_substantive_guards():
     case = _case(3, "dag_dagitty_r")
     assert "ggplot2" in case["requires"]

@@ -364,6 +364,24 @@ def test_l4_control_warning_clarification_requires_the_contamination_consequence
     assert "contaminate the counterfactual" in prompt
 
 
+def test_l4_iv_uses_the_question_each_estimate_answers():
+    question = "Does the response explain the difference between ITT and LATE and when each is useful?"
+    case = {"layer": 4, "rubric": {"pedagogy": [
+        {"id": "other", "question": "Does it explain the first stage?"},
+        {"id": "explain_itt_versus_late", "question": question, "required": True}]}}
+    scores, seen = _with_fake_judge([True, False], lambda: score_response(case, "a response"))
+    assert seen["prompt"].count("Scoring clarification:") == 1
+    assert f"2. {question}\n   Scoring clarification:" in seen["prompt"]
+    assert "assigned draft number" in seen["prompt"]
+    assert "call-up risk" in seen["prompt"]
+    assert "actually serving" in seen["prompt"]
+    assert "Ignore code blocks and code comments" in seen["prompt"]
+    assert "binary call-up" in seen["prompt"]
+    assert "exclusion" in seen["prompt"]
+    assert scores["questions_asked"]["pedagogy"][1] == question
+    assert scores["question_answers"]["pedagogy"] == [True, False]
+
+
 def test_l4_mediation_clarification_preserves_the_question_and_its_position():
     question = "Does it explain the difference between total effect and direct effect in context?"
     case = {"layer": 4, "rubric": {"pedagogy": [

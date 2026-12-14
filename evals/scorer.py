@@ -700,6 +700,17 @@ def _score_layer2(response: str, expected: dict, config: dict | None = None, deb
 
 
 _L4_CRITERION_CLARIFICATIONS = {
+    "explain_itt_versus_late": (
+        "Ignore code blocks and code comments for this question. Require the reader-facing "
+        "explanation to connect EACH estimate to its use. The reduced form answers how "
+        "earnings change with the assigned draft number (which determines call-up risk). "
+        "IV answers how actually serving affects earnings for men whose service responds "
+        "to the lottery. Accept equivalent prose, including per-number slopes and weighted "
+        "local effects. Labels, formulas or assumptions alone are insufficient. Distinguish "
+        "describing assignment in terms of risk from incorrectly interpreting the raw slope "
+        "as a binary call-up contrast. Reject that error, generalizing IV to everyone, or "
+        "requiring exclusion for the randomized assignment effect itself."
+    ),
     "explain_total_versus_direct_effect": (
         "Require both ideas explicitly in this case. The total effect covers all causal pathways "
         "from smoking to cancer, including any through tar if causal AND any outside tar. "

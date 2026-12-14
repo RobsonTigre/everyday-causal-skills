@@ -130,7 +130,10 @@ For each assumption:
 After all assumptions, summarize with status indicators per assumption.
 
 **Pedagogy checkpoint (especially for first-time IV users)**:
-- Explain the **ITT vs LATE distinction**: The intent-to-treat (ITT) estimate — the reduced-form effect of the instrument on the outcome — answers "what is the effect of being *assigned* to treatment?" The LATE answers "what is the effect of actually *taking* the treatment, among those who comply?" Both are useful, for different questions.
+- Explain the **ITT vs LATE distinction** in the user's own terms. State which estimate answers the user's question and why.
+  - Use the reduced form to ask how assignment changes the outcome, regardless of take-up. With random assignment, this intent-to-treat (ITT) effect can include paths outside treatment.
+  - Use IV to ask how receiving treatment changes the outcome for people whose treatment changes with assignment, under the IV assumptions including exclusion. For binary assignment and treatment, this is the local average treatment effect (LATE).
+  - With an ordered instrument taking many values and binary treatment, distinguish the per-unit assignment slope from a binary contrast. Under the IV assumptions with monotonicity across levels, the IV estimate targets a weighted average of local effects.
 - Explain **who the compliers are**: Describe whose treatment changes under the user’s instrument. Explain why their effect may differ from the effect for the broader population the user wants to reach, and what that limits in the user’s decision. A definition of compliers alone is insufficient.
 - Explain **what the first-stage F tells you**: It assesses evidence that the excluded instrument shifts treatment. Weak identification can make the usual 2SLS estimate and conventional confidence interval unreliable. The familiar finite-sample 2SLS bias toward OLS is a warning, not a guaranteed direction for every estimate or design. Strength diagnostics do not establish exclusion or independence; apply all three weak-identification elements from Quality Standards.
 
