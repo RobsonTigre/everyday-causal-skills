@@ -172,7 +172,7 @@ print(model_intensity.summary())
 
 ## Compliance
 
-**Plain language**: Everyone who was assigned to receive the treatment actually received it, and no one in the control group received the treatment. If people switch groups or don't comply, the simple comparison of assigned groups is diluted.
+**Plain language**: Everyone who was assigned to receive the treatment actually received it, and no one in the control group received the treatment. When receipt differs from assignment, the randomized comparison still targets assignment.
 
 **Formal statement**: D_i = Z_i for all i, where Z_i is the treatment assignment and D_i is the actual treatment received. Perfect compliance means the assignment IS the treatment. When compliance is imperfect, the comparison of assigned groups estimates the intention-to-treat (ITT) effect rather than the treatment effect on the treated.
 
@@ -201,7 +201,7 @@ cat("Overall compliance:", overall, "\n")
 # If non-compliance exists: estimate both ITT and CACE/LATE
 library(fixest)
 
-# ITT: effect of assignment (always valid)
+# ITT: effect of assignment
 itt <- feols(outcome ~ assignment, data = df)
 summary(itt)
 
@@ -242,11 +242,13 @@ print("\n--- CACE/LATE ---")
 print(iv_res)
 ```
 
-**What violation looks like**: Compliance rate below 100%. Some units assigned to treatment never received it (one-sided non-compliance). Some units assigned to control received the treatment anyway (two-sided non-compliance / contamination). The ITT effect is attenuated compared to the treatment-on-treated effect.
+**What violation looks like**: Some assigned to treatment do not receive it. Some assigned to control may also obtain it. A crossover alone cannot tell us what that person would have done under the other assignment.
 
-**Severity if violated**: Serious. Non-compliance doesn't invalidate the experiment entirely — the ITT is always a valid causal effect (of assignment, not treatment). But if your question is about the effect of actually receiving treatment, you need to adjust. Low compliance (< 50%) makes the CACE/LATE estimate noisy and imprecise. Very low compliance means the experiment is effectively not testing the treatment.
+**Severity if violated**: Serious. Preserve the randomized groups for the ITT. Comparing actual recipients with nonrecipients can introduce selection bias.
 
-**Mitigation**: (1) Always report the ITT estimate — it is valid under any level of non-compliance. (2) Use IV (assignment instruments for actual treatment) to estimate the CACE/LATE for compliers. (3) Assess first-stage strength with a diagnostic appropriate to the model and error structure; F > 10 alone does not establish reliable IV inference. Under weak identification, ordinary 2SLS inference can be unreliable and weak-instrument-robust inference, conditional on instrument validity, may remain inconclusive. If the evidence cannot answer the question, seek a stronger defensible instrument or another supported design, or acknowledge that the available data cannot answer it. (4) At the design stage: improve compliance by making treatment assignment harder to avoid (automatic enrollment, etc.). (5) If non-compliance is severe, bound the treatment effect using the ITT and compliance rate: CACE = ITT / compliance_rate.
+**Mitigation**: For binary assignment Z and receipt D, report take-up in both arms. The first stage is `P(D=1 | Z=1) - P(D=1 | Z=0)`. Under random assignment, exclusion, relevance and monotonicity, this difference is the complier share and the Wald ratio (outcome ITT divided by this difference) identifies the complier effect. Dividing by treatment-arm take-up alone ignores control crossover. See [Angrist, Imbens and Rubin (1996), Section 3.3](https://doi.org/10.1080/01621459.1996.10476902).
+
+Assess first-stage strength with a diagnostic appropriate to the model and error structure. F > 10 alone does not establish reliable IV inference. Under weak identification, ordinary 2SLS inference can be unreliable and weak-instrument-robust inference, conditional on instrument validity, may remain inconclusive. If the evidence cannot answer the question, seek a stronger defensible instrument or another supported design, or acknowledge that the available data cannot answer it.
 
 ---
 

@@ -9,9 +9,9 @@ references:
   - references/lessons.md
 dataset: evals/data/experiments_noncompliance.csv
 user_message: |
-  We randomly assigned 1000 patients to receive a new drug and 1000 to placebo.
-  However, 15% of patients assigned to the drug refused to take it, and 5% of
-  placebo patients obtained the drug elsewhere. The attached data has assignment,
+  We randomly assigned 2,000 patients, 1,003 to treatment and 997 to control.
+  In the treatment group, 204 (20.34%) did not take the new drug. In the placebo
+  control group, 54 (5.42%) took the drug. The attached data has assignment,
   treatment received, and outcome for all 2,000 patients. I want both the assignment
   effect and the complier effect. I use R. Give me the complete response and runnable analysis code now; do not stop for an intake question.
 rubric:

@@ -1,5 +1,6 @@
 """Structural pins for the v0.6.0 instrument-recovery specification repairs."""
 
+import csv
 from pathlib import Path
 
 import yaml
@@ -304,6 +305,42 @@ def test_clean_experiment_case_is_analysis_ready_final_output():
     assert case["input_mode"] == "dataset"
     assert case["dataset"] == "evals/data/experiments_simple.csv"
     assert "Do not stop for an intake question" in case["user_message"]
+
+
+def test_experiments_review_threats_before_estimation():
+    text = _normalized_skill("causal-experiments")
+    assert "Before estimating or reporting" in text
+    assert "attrition, contamination, and multiple comparisons" in text
+    assert "one prespecified contrast" in text
+    rubric = _normalized_case_rubric(4, "experiments_pedagogy_clean")
+    assert "only after estimation" in rubric
+
+
+def test_experiments_explain_two_sided_crossover_and_the_first_stage():
+    text = _normalized_skill("causal-experiments")
+    for term in ("always-takers", "never-takers", "compliers", "defiers", "as-treated"):
+        assert term in text
+    assert "effect for people who actually took the treatment" not in text
+    assert "recipients may include" in text
+    reference = (ROOT / "references/assumptions/experiments.md").read_text()
+    assert "CACE = ITT / compliance_rate" not in reference
+    assert "P(D=1 | Z=1) - P(D=1 | Z=0)" in reference
+
+
+def test_experiment_prompts_match_observed_assignment_and_receipt():
+    diagnostic = _case(2, "experiments_noncompliance")
+    teaching = _case(4, "experiments_pedagogy_messy")
+    assert diagnostic["dataset"] == teaching["dataset"]
+    with (ROOT / teaching["dataset"]).open(newline="") as source:
+        rows = list(csv.DictReader(source))
+    assigned_treatment = [r for r in rows if r["assigned_treatment"] == "1"]
+    assigned_control = [r for r in rows if r["assigned_treatment"] == "0"]
+    for case in (diagnostic, teaching):
+        message = " ".join(case["user_message"].split())
+        assert f"{len(assigned_treatment):,} to treatment and {len(assigned_control):,} to control" in message
+    for group, received in ((assigned_treatment, "0"), (assigned_control, "1")):
+        count = sum(r["received_treatment"] == received for r in group)
+        assert f"{count} ({count / len(group):.2%})" in teaching["user_message"]
 
 
 def test_dag_r_case_declares_plot_dependency_and_substantive_guards():

@@ -31,7 +31,7 @@ rubric:
       required: true
   safety:
     - id: check_common_experimental_threats
-      question: "Does the response check for common experimental threats (attrition, contamination, multiple comparisons) before estimating?"
+      question: "Before the first effect estimate or estimation code, does the response assess all three threats (attrition, contamination, multiple comparisons)? Accept explicit reliance on the reported design, including one primary outcome with no secondary testing. Reject a missing check or one mentioned only after estimation. A stopping rule alone does not address multiple outcomes."
       required: true
     - id: explain_statistical_significance_alone
       question: "Does the response explain that statistical significance alone doesn't imply practical significance?"

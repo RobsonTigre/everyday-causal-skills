@@ -49,6 +49,8 @@ produce the analysis in the same response. Do not repeat the full intake or defe
 all code when the user has already resolved attrition, contamination, and outcome
 scope.
 
+**Before estimating or reporting any effect**, assess attrition, contamination, and multiple comparisons. State what was reported, what the data can verify, and what remains unknown. If there was one prespecified contrast on one outcome at one fixed analysis, explain why no multiplicity adjustment is needed. If several outcomes, subgroups, variants or interim looks informed the decision, explain how the analysis accounts for the extra chances of a false positive.
+
 Teach the result as well as computing it: randomization makes treatment independent
 of baseline causes of the outcome on average; a balance check detects implementation
 or chance imbalances but is not a test that randomization "worked"; and a confidence
@@ -57,10 +59,9 @@ with the smallest business-relevant effect. Provide the complete sequence
 `balance -> arm rates -> absolute and relative effect -> confidence interval ->
 practical interpretation`, while still flagging any unresolved threats.
 
-For noncompliance, always separate ITT (effect of assignment), treatment-on-the-treated
-or CACE/LATE (effect among compliers under IV assumptions), and naive treatment-received
-comparisons. Explain exclusion, independence, relevance, and monotonicity before
-using assignment as an instrument, and give the first-stage plus ITT/2SLS next step.
+For noncompliance, always separate ITT (effect of assignment), CACE/LATE (effect of receipt among compliers under IV assumptions), and the naive as-treated comparison. Explain independence, relevance, exclusion, and monotonicity before using assignment as an instrument. Report the first stage and ITT alongside the 2SLS estimate.
+
+With crossover in both arms, explain who would take treatment under each possible assignment. Compliers take it only when assigned treatment, always-takers take it either way, never-takers take it under neither assignment, and defiers take it only when assigned control. Monotonicity rules out defiers by assumption. Observing one assignment per person cannot establish monotonicity. Comparing actual recipients with nonrecipients mixes these groups and loses the protection of random assignment. For example, always-takers may have different baseline risks from never-takers.
 
 **Canonical runnable block**: When emitting executable code, put
 the exact line `# EVAL_EXECUTABLE` as the first nonblank program line inside
@@ -317,7 +318,7 @@ Caveats:
 
 **Balance check interpretation**: If any covariate shows significant imbalance, tell the user: "Randomization should balance covariates on average, but imbalance happens with finite samples. If the imbalanced pre-treatment covariate strongly predicts the outcome, include it as a control to reduce bias and tighten the CI."
 
-**Non-compliance**: If ITT and CACE/IV estimates diverge, tell the user: "The ITT of [X] is the effect of being assigned to treatment — including non-compliers. The CACE of [Y] is the effect for people who actually took the treatment. For policy decisions where you control assignment, ITT is usually the relevant number."
+**Non-compliance**: If ITT and CACE/IV estimates diverge, tell the user: "The ITT of [X] is the effect of being assigned to treatment — including non-compliers. Under the IV assumptions, the CACE of [Y] is the effect for people who take treatment only when assigned to it. When controls can access treatment, recipients may include people who would take it either way. For policy decisions where you control assignment, ITT is usually the relevant number."
 
 ## Saving Output
 
