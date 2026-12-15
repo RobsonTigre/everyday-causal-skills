@@ -239,6 +239,18 @@ ca.plot(type='residuals', max_lags=min(10, len(ca.model_.resid()) // 5))
 `abs_effect`, `abs_effect_lower` and `abs_effect_upper` from
 `ci.summary_data["average"]`. There is no `abs_effect_sd` row.
 
+For a requested monthly descriptive supplement with annual seasonality,
+use the monthly block in `templates/python/timeseries.md` with the supplied
+onset and holdout period. The daily example below assumes no seasonal terms.
+For a requested descriptive segmented regression supplement, use the
+specified seasonal terms, a post indicator and time since intervention
+(zero at onset). Check the pre-period trend, held-out predictions and
+residuals first. For an average post-period contrast, average the fitted
+differences with and without both intervention terms. Equivalently, add
+the level shift to the slope change times mean elapsed post time. Use the
+joint coefficient covariance for its interval, accounting for serial
+dependence. Distinguish this from the immediate jump and from causal proof.
+
 **Segmented regression (R, descriptive supplement)**:
 ```r
 # Descriptive supplement: level shift and slope change estimates.
@@ -378,6 +390,11 @@ Caveats:
 - [Stationarity concerns]"
 
 ### Reading Your Results
+
+When reporting the posterior tail area, explain its direction in the answer,
+even if the number awaits execution. For an estimated increase, a small tail
+area means little model support for no increase or a change in the opposite
+direction. Reverse the interpretation for an estimated decrease.
 
 **Posterior tail-area probability**: "This is the posterior probability of seeing a
 counterfactual effect at least this extreme in the null direction used by the model;

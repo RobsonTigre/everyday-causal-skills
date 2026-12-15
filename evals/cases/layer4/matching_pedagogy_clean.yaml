@@ -12,8 +12,8 @@ dataset_contract:
   columns: [id, treatment, x1, x2, outcome]
   n_rows: 1000
 user_message: |
-  I have observational data on 1,000 patients. Half received a new drug, half got
-  standard care. I have two baseline covariates, x1 and x2. I want to estimate the
+  I have observational data on 1,000 patients. 468 received a new drug and
+  532 received standard care. I have baseline covariates x1 and x2. I want to estimate the
   ATT on recovery time (the outcome column) for the patients who received the new
   drug. I use R. The treatment, outcome, and baseline covariates are final. Give me
   the complete response and runnable analysis now; do not stop for an intake question.
@@ -37,7 +37,7 @@ rubric:
       required: true
   actionable:
     - id: provide_complete_code_balance
-      question: "Does the response provide complete code with balance checking before and after matching?"
+      question: "Does the response provide complete runnable ATT analysis code that checks covariate balance before and after the chosen adjustment (after matching for matched samples, or after weighting for ATT weights)? Require actual balance calculations and an effect estimate gated on adequate balance. A plot of propensity scores alone is insufficient."
       required: true
     - id: explain_estimator_choice_matching
       question: "Does the response explain the estimator choice and when matching, IPW, or a doubly robust estimator would be preferred rather than merely listing options?"

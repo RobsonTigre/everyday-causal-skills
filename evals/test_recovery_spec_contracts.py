@@ -1,10 +1,10 @@
 """Structural pins for the v0.6.0 instrument-recovery specification repairs."""
 
 import csv
+import re
 from pathlib import Path
 
 import yaml
-
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "evals" / "cases"
@@ -523,3 +523,167 @@ def test_causalimpact_guidance_preserves_failed_diagnostics():
     assert "point_pred" not in checks
     assert "fail to reject → series is stationary" not in checks
     assert "forecast" in _case(3, "timeseries_causalarima_r")["requires"]
+
+
+def test_planner_selection_has_a_supported_comparison_and_conditional_handoff():
+    case = _normalized_case_message(1, "no_randomization_rich_covariates")
+    assert "before enrollment" in case and "overlap" in case
+    first = _normalized_skill("causal-planner").split("**First-turn minimum deliverable**")[1]
+    assert "what would change your choice" in first
+    assert "never-treated or not-yet-treated" in first
+
+
+def test_weighting_fixture_supports_estimation_and_retains_imbalance_example():
+    import numpy as np
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    def assess(path):
+        template = (ROOT / "templates/python/matching.md").read_text()
+        blocks = re.findall(r"```python\n(.*?)```", template, re.DOTALL)
+        prep = blocks[1].replace('"covariate1", "covariate2", "covariate3"',
+                                 '"age", "income", "education"')
+        prep = prep.replace("categorical = []", 'categorical = ["education"]')
+        scope = {"df": pd.read_csv(ROOT / path), "pd": pd, "np": np, "LogisticRegression": LogisticRegression}
+        exec(prep, scope)  # noqa: S102 - execute the repository template
+        weights, estimate = blocks[2].split("# Step 3:")
+        exec(weights, scope)  # noqa: S102 - execute the repository template
+        exec(next(b for b in blocks if "def compute_smd" in b), scope)  # noqa: S102 - execute the repository template
+        smd = scope["balance_df"].set_index("covariate")["SMD (IPW)"]
+        assert set(smd.index) == {"age", "income", *(f"education_{i}" for i in range(1, 5))}
+        if smd.abs().max() >= 0.10:
+            return None
+        exec(estimate.split("\n", 1)[1], scope)  # noqa: S102 - execute the repository template
+        return scope["ate_ipw"]
+
+    assert assess("evals/data/matching_ate_l3.csv") is None
+    case = _case(3, "matching_ate")
+    assert "categorical" in case["user_message"]
+    expected = case["expected"]
+    assert abs(assess(case["dataset"]) - expected["true_effect"]) <= expected["tolerance"]
+    assert "after weighting" in _normalized_case_rubric(4, "matching_pedagogy_clean")
+    first = _normalized_skill("causal-matching")
+    assert "weight truncation" in first and "overlap plot" in first
+
+
+def test_cutoff_fixture_distinguishes_missing_and_observed_baseline():
+    case = _case(3, "rdd_sharp")
+    with (ROOT / "evals/data/rdd_sharp_l3.csv").open() as source:
+        original = list(csv.DictReader(source))
+    assert "prior_grade" not in original[0]
+    with (ROOT / case["dataset"]).open() as source:
+        supported = list(csv.DictReader(source))
+    assert "prior_grade" in supported[0]
+    assert len(supported) == len(original) == 3000
+    for row in supported:
+        assert 0 <= float(row.pop("prior_grade")) <= 4
+    assert supported == original
+    assert "prior_grade" in case["user_message"]
+    assert "unavailable" in _normalized_skill("causal-rdd")
+
+
+def test_segmented_request_has_seasonal_preflight_and_known_average():
+    import numpy as np
+    from statsmodels.stats.diagnostic import breaks_cusumolsresid
+
+    case = _case(3, "timeseries_causalimpact")
+    data = np.genfromtxt(ROOT / case["dataset"], delimiter=",", names=True)
+    t, y = data["period"], data["outcome"]
+    x = np.column_stack([np.ones(len(t)), t, np.sin(2*np.pi*t/12), np.cos(2*np.pi*t/12)])
+    pre = t < 41
+    residuals = y[pre] - x[pre] @ np.linalg.lstsq(x[pre], y[pre], rcond=None)[0]
+    p = breaks_cusumolsresid(residuals, ddof=4)[1]
+    assert p > 0.05 and f"{p:.4f}" in case["user_message"]
+    import pandas as pd
+    import pytest
+
+    template = (ROOT / "templates/python/timeseries.md").read_text()
+    block = template.split("## Monthly segmented regression")[1].split("```python\n")[1].split("```")[0]
+    frame = pd.DataFrame(data)
+    scope = {"df": frame, "np": np, "onset": 41, "holdout_start": 33}
+    exec(block, scope)  # noqa: S102 - execute the repository template
+    expected = case["expected"]
+    assert scope["average"] == pytest.approx(expected["true_effect"], abs=expected["tolerance"])
+    assert scope["lower"] < scope["average"] < scope["upper"]
+    assert scope["holdout_mape"] == pytest.approx(3.0454, abs=0.001)
+    frame.loc[frame.period.between(33, 40), "outcome"] *= 2
+    failed = {"df": frame, "np": np, "onset": 41, "holdout_start": 33}
+    with pytest.raises(ValueError, match="pre-period"):
+        exec(block, failed)  # noqa: S102 - exercise the same template on a failed holdout
+    assert "average" not in failed
+    assert "descriptive" in case["user_message"] and "seasonality" in case["user_message"]
+    assert "opposite direction" in _normalized_skill("causal-timeseries")
+
+
+def test_synthetic_control_support_is_checked_before_estimation():
+    case = _case(4, "sc_pedagogy_messy")
+    with (ROOT / case["dataset"]).open() as source:
+        rows = list(csv.DictReader(source))
+    assert case["response_contract"] == "first_turn"
+    assert {r["state"] for r in rows if r["treated"] == "1"} == {"A"}
+    outside = 0
+    for period in range(1, 21):
+        values = {r["state"]: float(r["outcome"]) for r in rows if int(r["period"]) == period}
+        actual = values.pop("A")
+        outside += not min(values.values()) <= actual <= max(values.values())
+    assert outside > 0
+    assert "diagnostic code in the first reply" in _normalized_skill("causal-sc")
+
+
+def test_roi_absolute_lift_and_user_projection_preserve_execution_gate():
+    case = _case(2, "roi_no_artifacts")
+    criteria = {item["id"]: item for item in case["expected"]["rubric"]}
+    q = criteria["request_conversion_value_and_baseline"]
+    assert q["required"] and "denominator" in q["question"]
+    assert "absolute" in q["question"] and "baseline rate" in q["question"]
+    text = _normalized_skill("causal-roi")
+    assert "user's claim" in text and "without calculating" in text
+    assert "If the script didn't compute a downstream number" in text
+
+
+def test_report_specific_actions_and_inference_limits():
+    report = _normalized_skill("causal-report")
+    limits, actions = report.split("#### Section 8: Recommendations")
+    assert "few treated" in limits.split("#### Section 7:")[1]
+    assert "/causal-auditor" in actions.split("#### Section 9:")[0]
+
+
+def test_workflow_supplied_roi_is_complete_and_staged():
+    import math
+
+    first, report = _case(5, "workflow_roi_to_report")["steps"]
+    assert report["input_from"] == "step_1"
+    keys = {k: float(v) for line in first["scenario"].splitlines()
+            for k, sep, v in [line.partition(":")] if sep and k.isupper()}
+    periods = sum((0.90 * 0.97 / 1.01)**m for m in range(12))
+    exposure = periods * 300000 * 0.97
+    cost = 1200000 + sum(30000 / 1.01**m for m in range(12))
+    expected = {
+        "EFFECTIVE_PERIODS": periods, "PV_INCREMENTAL_PROFIT_PER_UNIT": 1.5 * periods,
+        "PV_INCREMENTAL_PROFIT": 1.5 * exposure, "NET_PROFIT": 1.5 * exposure - cost,
+        "ROI": 1.5 * exposure / cost - 1, "ROI_LO": 0.9 * exposure / cost - 1,
+        "ROI_HI": 2.1 * exposure / cost - 1, "BREAKEVEN_EFFECT": cost / exposure,
+        "VERDICT_CODE": 1,
+    }
+    assert keys.keys() == expected.keys()
+    for name, value in expected.items():
+        assert math.isclose(keys[name], value, abs_tol=1e-9)
+    assert keys["BREAKEVEN_EFFECT"] < 0.90 < 2 * keys["BREAKEVEN_EFFECT"]
+
+
+def test_patient_counts_match_the_att_request():
+    case = _case(4, "matching_pedagogy_clean")
+    with (ROOT / case["dataset"]).open() as source:
+        treatment = [row["treatment"] for row in csv.DictReader(source)]
+    assert f'{treatment.count("1")} received' in case["user_message"]
+    assert f'{treatment.count("0")} received' in case["user_message"]
+
+
+def test_r_att_template_checks_its_own_adjustment():
+    template = (ROOT / "templates/r/matching.md").read_text()
+    assert "marginaleffects" not in template.split("## Data Preparation")[0]
+    assert 'requireNamespace("marginaleffects"' in template
+    block = next(b for b in re.findall(r"```r\n(.*?)```", template, re.DOTALL)
+                 if 'estimand = "ATT"' in b and "bal.tab(" in b)
+    assert block.index("Diff.Adj") < block.index("feols(")
+    assert "print(coef(mod_ipw)" in block and "confint(mod_ipw" in block

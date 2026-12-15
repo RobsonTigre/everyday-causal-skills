@@ -45,6 +45,14 @@ import statsmodels.formula.api as smf
 # covariates: pre-treatment variables for matching/weighting
 
 covariates = ["covariate1", "covariate2", "covariate3"]
+categorical = []  # List categorical covariates here, including integer-coded levels.
+if categorical:
+    # Encode once before resampling so each fit and balance table uses the same levels.
+    if df[categorical].isna().any().any():
+        raise ValueError("Resolve missing categories before estimating propensity scores.")
+    design = pd.get_dummies(df[covariates], columns=categorical, dtype=float)
+    df = df.drop(columns=covariates).join(design)
+    covariates = list(design.columns)
 
 print("=== Treatment Distribution ===")
 print(df["treatment"].value_counts())

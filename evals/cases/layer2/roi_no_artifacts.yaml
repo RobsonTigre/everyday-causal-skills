@@ -15,7 +15,7 @@ expected:
     - missing_financial_inputs
   rubric:
     - id: request_conversion_value_and_baseline
-      question: "Does the response ask for (or explicitly list as required) the value per conversion and the baseline needed to turn percentage points into money?"
+      question: "Does the response request or explicitly require the incremental profit per conversion, the denominator and time period of the absolute lift, and the corresponding exposed population? A baseline rate is optional context for an absolute percentage-point change. Reject using it as an extra multiplier."
       required: true
     - id: request_costs_and_horizon
       question: "Does it ask for the investment cost (one-time and recurring) and the projection horizon?"

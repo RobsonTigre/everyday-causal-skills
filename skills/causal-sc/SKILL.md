@@ -45,6 +45,13 @@ illustrative alternatives outside it; do not mark more than one block.
 6. "What predictor variables do you have for matching (e.g., pre-treatment outcomes, economic indicators)?"
 7. "R or Python?"
 
+When donor support is doubtful and the panel layout, split and language are
+known, include runnable diagnostic code in the first reply. Identify the
+treated unit from its flag and use only pre-treatment outcomes to fit
+nonnegative donor weights summing to one. Compare the actual and synthetic
+paths and report pre-treatment RMSPE. Explain why poor fit can mimic an
+effect. Withhold the post-treatment estimate until fit is defensible.
+
 **Fully specified direct mode**: If the user or attached fixture already identifies
 the treated unit, intervention date, outcome, donor units, pre/post periods,
 language, and either predictors or enough pre-treatment outcomes to construct

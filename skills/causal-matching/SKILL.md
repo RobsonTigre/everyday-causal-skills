@@ -102,6 +102,26 @@ SUTVA. The direct response must:
 - include a hidden-bias sensitivity analysis such as Rosenbaum bounds, with
   instructions for interpreting how strong an omitted confounder would need to be.
 
+In the first response to poor overlap, give runnable diagnostic code for an
+overlap plot by group when the columns and language are known. Use baseline
+covariates only and leave effect estimation out. Trimming removes observations
+and changes who the effect describes. By contrast, weight truncation caps
+extreme influence. Both can reduce variance at the cost of bias for the
+original target. Neither creates missing comparisons.
+
+For categorical covariates, use indicators in the propensity model and check
+balance for each level. A balanced mean of the category codes can hide a
+large imbalance in one group. In the Python template, set `categorical` to
+those column names. Keep the same encoding in any resampling.
+
+For an ATT, explain when you would prefer transparent matched comparisons,
+weighting that retains the treated group with well-supported controls, or
+doubly robust estimation with a credible outcome model. In each case compare
+raw balance to balance under the actual adjustment used for the estimate.
+For R weighting use the ATT block after checking overlap. Include only the
+package checks and imports for the chosen analysis. Print the treatment
+coefficient and interval once balance passes.
+
 If overlap is visibly poor, quantify the unsupported region, explain that trimming
 changes the target population, and offer a narrower overlap-population estimand or a
 stronger design. If diagnostics establish good overlap, describe it as adequate

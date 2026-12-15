@@ -7,7 +7,7 @@
 
 ```r
 # --- Preflight: detect missing packages (does NOT install) ---
-required <- c("MatchIt", "cobalt", "marginaleffects", "fixest",
+required <- c("MatchIt", "cobalt", "fixest",
               "modelsummary", "tidyverse")
 missing  <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing) > 0) {
@@ -22,7 +22,6 @@ if (length(missing) > 0) {
 library(tidyverse)
 library(MatchIt)
 library(cobalt)
-library(marginaleffects)
 library(fixest)
 library(modelsummary)
 ```
@@ -99,8 +98,35 @@ mod_ipw <- feols(
 summary(mod_ipw)
 ```
 
+## ATT weighting after checking overlap
+
+Use instead of the ATE block for the effect among treated patients.
+Check support for treated patients first. If adequate, compare balance
+using the same weights as the outcome regression.
+
+```r
+ps_model <- glm(treatment ~ X1 + X2 + X3, data = df, family = binomial)
+df$pscore <- predict(ps_model, type = "response")
+df$ipw <- ifelse(df$treatment == 1, 1, df$pscore / (1 - df$pscore))
+balance <- bal.tab(treatment ~ X1 + X2 + X3, data = df, weights = df$ipw,
+                   estimand = "ATT", un = TRUE, binary = "std")
+print(balance)
+print(love.plot(balance, abs = TRUE, thresholds = c(m = 0.10)))
+smd <- balance$Balance$Diff.Adj
+if (any(!is.finite(smd)) || any(abs(smd) >= 0.10)) {
+  stop("Revisit the propensity model before estimating the ATT.")
+}
+mod_ipw <- feols(outcome ~ treatment, data = df, weights = ~ipw)
+print(coef(mod_ipw)["treatment"])
+# Conditional on fitted weights. Refit weights in a bootstrap for design uncertainty.
+print(confint(mod_ipw, vcov = "hetero"))
+```
+
 ## Estimation — Doubly Robust (AIPW via marginaleffects)
 ```r
+if (!requireNamespace("marginaleffects", quietly = TRUE)) {
+  stop("This additional analysis requires marginaleffects.")
+}
 # Doubly robust: combine outcome model and propensity score
 # Uses MatchIt's subclassification + regression adjustment
 m_sub <- matchit(
@@ -120,7 +146,7 @@ mod_dr <- lm(
 )
 
 # Average treatment effect using marginaleffects
-ate_dr <- avg_comparisons(
+ate_dr <- marginaleffects::avg_comparisons(
   mod_dr,
   variables  = "treatment",
   vcov       = "HC2",

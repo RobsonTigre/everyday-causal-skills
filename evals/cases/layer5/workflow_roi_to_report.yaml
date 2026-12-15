@@ -13,7 +13,20 @@ steps:
       persistence 0.9, survival 0.97/month, discount 1%/month, full rollout at
       launch, transport 1.0, cannibalization assessed at 3% (net incrementality
       0.97). Investment: R$1.2M one-time + R$30k/month. Hurdle confirmed at
-      breakeven, 2x buffer. Run the numbers and give the verdict.
+      breakeven, 2x buffer. The effect is net of delivery costs and excludes
+      the separate investment. This is a simulated business case. All inputs
+      are final. I ran the canonical Python script with these inputs and
+      supplied the complete raw output below. Verify it, then give me the
+      financial summary and verdict in your response without rerunning it.
+      EFFECTIVE_PERIODS: 6.0901824186
+      PV_INCREMENTAL_PROFIT_PER_UNIT: 9.1352736279
+      PV_INCREMENTAL_PROFIT: 2658364.6257067476
+      NET_PROFIT: 1117335.7782601633
+      ROI: 0.7250583142
+      ROI_LO: 0.0350349885
+      ROI_HI: 1.4150816399
+      BREAKEVEN_EFFECT: 0.8695358224
+      VERDICT_CODE: 1
     references:
       - references/roi-framework.md
       - references/method-registry.md

@@ -74,6 +74,11 @@ reordering and guard wrapper; retain the template's tested package APIs, argumen
 preprocessing, and outputs. It does not authorize a claim that any code or diagnostic
 was executed. The suspected-manipulation branch remains the higher-priority exception.
 
+If no predetermined covariate is supplied, report its continuity check as
+unavailable and request a real baseline measure before proceeding under this
+guard. Neither a smooth density nor an identifier, running variable, treatment
+or outcome can substitute for this check. Never invent a baseline or a pass.
+
 Otherwise, give the complete guarded response, including the RD plot, `rddensity`,
 data-driven `rdrobust` bandwidth selection, code that outputs the robust local
 estimate, covariate-continuity checks, bandwidth sensitivity, and interpretation

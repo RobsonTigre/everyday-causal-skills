@@ -133,3 +133,10 @@ Format:
 **Mistake**: Omitting diagnostic dependencies or stopping after preflight. In Python, looking up a repeated summary label also returned multiple p-values.
 **Rule**: Check diagnostic and estimator packages together. When intake is complete, guard the fit and report the post-period average with its own uncertainty only if supported. Use the prepared date index and the matching inference horizon.
 **Source**: Time-series execution failures and Python example regression, 2026-12-14
+
+### Matching, sharp RDD and time series — verify the comparison before reporting
+**Layer**: L3
+**Trigger**: An analyst requests an estimate in the first answer.
+**Mistake**: A program can return a plausible estimate while checking only the mean category code, skipping baseline balance, or reporting the immediate jump instead of the average change.
+**Rule**: Inspect balance by level, use actual predetermined covariates at a cutoff, and check the pre-period model before reporting a segmented contrast with joint uncertainty. Stop when a required check fails. Identify missing evidence explicitly.
+**Source**: Codex diagnostic sweep-2026-12-14_181817_pid7, 2026-12-15

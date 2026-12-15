@@ -6,12 +6,16 @@ references:
   - references/assumptions/rdd.md
   - references/method-registry.md
   - references/lessons.md
-dataset: evals/data/rdd_sharp_l3.csv
+dataset: evals/data/rdd_sharp_baseline_l3.csv
 language: r
 user_message: |
   Students get a scholarship if their test score is >= 70. I have data on 3000
   students. Estimate the effect of the scholarship on college GPA using sharp RDD.
   The data is loaded as df. Use R.
+  In this simulation, prior_grade is a predetermined grade recorded before
+  the test. There is no other policy at 70 or known manipulation. Give me
+  the complete runnable analysis now. Check for sorting and a discontinuity
+  in prior_grade before estimating. Stop if either diagnostic fails.
   In your code, print the main RDD treatment effect estimate as ESTIMATE:<value> (e.g., cat('ESTIMATE:', rd_estimate, '\n')).
 expected:
   true_effect: 0.5

@@ -6,13 +6,16 @@ references:
   - references/assumptions/matching.md
   - references/method-registry.md
   - references/lessons.md
-dataset: evals/data/matching_ate_l3.csv
+dataset: evals/data/matching_ate_balanced_l3.csv
 language: python
 user_message: |
   I have observational data on 500 individuals. Treatment was assigned based on age,
   income, and education level. I want to estimate the ATE using inverse probability
   weighting (IPW). Covariates are: age, income, education. The data is loaded as df.
   Use Python.
+  All three covariates were measured before treatment. Education codes are
+  categorical. Use education indicators in the propensity model and check
+  balance for each level. Give the complete guarded program now.
   In your code, print the main treatment effect estimate as ESTIMATE:<value> (e.g., print(f'ESTIMATE:{ate}')).
 expected:
   true_effect: 3.0

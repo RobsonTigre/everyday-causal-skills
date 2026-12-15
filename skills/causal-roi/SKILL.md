@@ -62,6 +62,14 @@ block.
 Before writing the answer, decide which mode applies and follow it. The modes
 are mutually exclusive; when in doubt, use the earlier (more conservative) mode.
 
+When the user brings a headline projection, identify it as the user's claim
+and the starting point for scrutiny, without calculating or endorsing it.
+Explain in the first reply how persistence, rollout, differences from the
+study population and cannibalization could change it. Offer this qualitative
+waterfall for discussion while inputs are missing. Keep the forecast and
+verdict withheld. An illustrative decay rate still needs evidence or an
+explicitly approved scenario range.
+
 - **Mode A — any required input is missing.** Ask for **every** missing Stage 2a
   and Stage 2b input in *this* response (currency/units, outcome construct &
   cost-inclusion, unit denominator, unit economics, horizon convention;
@@ -172,6 +180,12 @@ input reads as an assumed one.
 ### Stage 2a: Normalization inputs → emit the gate record
 
 Collect only what the normalization gate needs:
+
+For conversion lift, ask for incremental profit per conversion, the measured
+denominator and period, and the corresponding exposed population for projection.
+An absolute percentage-point lift divided by 100 is already a probability
+difference. A relative lift needs a baseline conversion rate to get that
+difference. Never multiply an absolute lift by the baseline rate again.
 
 1. **Currency + units** — currency symbol (default from artifacts, confirmed
    once, used verbatim, never converted); time base of the estimate. Mixed

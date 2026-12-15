@@ -178,9 +178,24 @@ What the analysis can't claim, remaining threats.
 
 Pull from `audit.md` findings if available.
 
+When a prior ROI response is the financial artifact, quote its ROI, range,
+breakeven with units and decision in the report without recalculation.
+In Limitations explain how its persistence or decay assumption, cannibalization
+and cost stability affect the decision. If a figure or verdict is absent,
+identify the gap and keep it unresolved. Never fill it from raw inputs.
+
+With few treated units, explain why individual units can have substantial
+influence and why conventional uncertainty estimates may be unreliable.
+Separate unit counts from repeated observations. If the inference procedure
+is unknown, say so rather than asserting the reported interval is invalid.
+
 #### Section 8: Recommendations
 
 What to do with these findings.
+
+If an independent review is missing, explicitly recommend running
+`/causal-auditor` here and identify the substantive threat it should
+investigate. A list of missing artifacts elsewhere is insufficient.
 
 - **Business mode**: Expanded. "Based on these results, we recommend rolling out the program to all stores, with the following caveats..." Ground any rollout recommendation in the `roi.md` verdict when it exists; without it (or user-supplied economics), do not recommend rollout on statistical significance alone — recommend `/causal-roi` first.
 - **Academic mode**: "Implications and future research" — brief.

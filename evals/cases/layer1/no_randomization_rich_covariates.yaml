@@ -12,6 +12,11 @@ user_message: |
   prior earnings, industry, location) for both participants and non-participants.
   No randomization was done. About 2,000 participated and we have 8,000 comparison
   individuals. I use Python.
+  We measured the listed variables, job-search intensity, training motivation
+  and recent job loss before enrollment in both groups. The groups overlap
+  across these baseline profiles. Program staff identified these factors as
+  the main drivers of both enrollment and earnings. We have one follow-up
+  earnings measure. Which approach would you provisionally choose?
 expected:
   rubric:
     - "Does the response recommend matching, propensity score weighting, or a doubly-robust method as the primary approach?"

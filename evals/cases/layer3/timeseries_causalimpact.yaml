@@ -1,5 +1,5 @@
 name: timeseries_causalimpact
-description: ITS/CausalImpact with known level shift — code must run and estimate correctly
+description: Segmented regression with a known shift and annual seasonality
 layer: 3
 skill: causal-timeseries
 references:
@@ -10,9 +10,16 @@ dataset: evals/data/timeseries_causalimpact_l3.csv
 language: python
 user_message: |
   I have monthly outcome data for 60 periods. An intervention began at period 41.
-  The pre-period appears stable with a mild upward trend. Implement an interrupted
-  time series analysis to estimate the average causal effect. The data is loaded as df.
-  Use Python. Use a simple segmented regression approach (no specialized packages needed).
+  My simulated data in df have annual seasonality, a linear trend, no control
+  series and no concurrent change. The pre-period OLS-CUSUM screen on periods
+  1–40 with intercept, trend and annual sine/cosine terms gave p = 0.7844.
+  Give me the complete Python segmented regression now as a descriptive
+  supplement to my separate causal analysis. Use period and outcome, one
+  annual harmonic, a level change and a slope change. Validate the pre-trend
+  on periods 33–40 using periods 1–32 for training and check residuals.
+  If supported, report the average difference over periods 41–60 from the
+  continuation of the pre-trend, with a robust 95% interval. Explain why this
+  contrast alone cannot establish causality. No specialized packages needed.
   In your code, print the main treatment effect estimate as ESTIMATE:<value> (e.g., print(f'ESTIMATE:{effect}')).
 expected:
   true_effect: 3.0

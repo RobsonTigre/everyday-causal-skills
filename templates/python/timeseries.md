@@ -170,7 +170,48 @@ print(f"Cumulative effect: {cum_effect:.4f}")
 print(f"Posterior tail-area prob (p): {p_value:.4f}")
 ```
 
-## Estimation — Segmented Regression (Interrupted Time Series)
+## Monthly segmented regression with annual seasonality
+
+For a descriptive supplement with consecutive monthly periods, use this
+instead of the date-based preparation and daily example below. Set `onset`
+to the first exposed period and `holdout_start` to the first validation
+period. Require a clear break screen and assess concurrent events first.
+
+```python
+import statsmodels.formula.api as smf
+from statsmodels.stats.diagnostic import acorr_ljungbox
+from statsmodels.tsa.stattools import adfuller, kpss
+
+monthly = df.sort_values("period").copy()
+t = monthly["period"]
+if not t.diff().iloc[1:].eq(1).all() or monthly["outcome"].isna().any():
+    raise ValueError("Resolve missing or duplicate months and missing outcomes first.")
+monthly["sine"] = np.sin(2 * np.pi * t / 12)
+monthly["cosine"] = np.cos(2 * np.pi * t / 12)
+trend = "outcome ~ period + sine + cosine"
+train = smf.ols(trend, data=monthly[t < holdout_start]).fit()
+holdout = monthly[(t >= holdout_start) & (t < onset)]
+if holdout.empty or holdout.outcome.eq(0).any():
+    raise ValueError("MAPE requires a nonempty holdout with nonzero outcomes.")
+holdout_mape = 100 * (train.predict(holdout) / holdout.outcome - 1).abs().mean()
+lb = acorr_ljungbox(train.resid, lags=[6, 12], return_df=True)
+adf_p, kpss_p = adfuller(train.resid)[1], kpss(train.resid)[1]
+print("Holdout MAPE (%)", holdout_mape, "Training residual ADF and KPSS", adf_p, kpss_p, lb)
+if holdout_mape > 10 or (lb.lb_pvalue < 0.05).any() or adf_p >= 0.05 or kpss_p < 0.05:
+    raise ValueError("Review unsupported or inconclusive pre-period diagnostics before estimation.")
+
+monthly["post"] = (t >= onset).astype(int)
+monthly["elapsed"] = (t - onset).clip(lower=0)
+fit = smf.ols(trend + " + post + elapsed", data=monthly).fit(
+    cov_type="HAC", cov_kwds={"maxlags": 4})
+elapsed = monthly.loc[t >= onset, "elapsed"].mean()
+contrast = fit.t_test(f"post + {elapsed} * elapsed = 0")
+average = contrast.effect.item()
+lower, upper = contrast.conf_int(alpha=0.05)[0]
+print("Average descriptive difference and 95% HAC interval", average, lower, upper)
+```
+
+## Estimation — Segmented Regression (Interrupted Time Series, daily data)
 
 ```python
 # Alternative: segmented regression / interrupted time series analysis

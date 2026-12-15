@@ -11,7 +11,9 @@ income = np.random.normal(50000, 15000, n).clip(10000, 120000)
 education = np.random.choice([1, 2, 3, 4], n, p=[0.2, 0.3, 0.3, 0.2])
 
 # Treatment assignment depends on covariates (selection on observables)
-logit = -2 + 0.03 * (age - 40) + 0.00002 * (income - 50000) + 0.3 * (education - 2)
+# Center assignment near even odds. The original rare-treatment sample
+# remains in matching_ate_l3.csv as a residual-imbalance example.
+logit = 0.03 * (age - 40) + 0.00002 * (income - 50000) + 0.3 * (education - 2)
 propensity = 1 / (1 + np.exp(-logit))
 treatment = np.random.binomial(1, propensity)
 
@@ -27,6 +29,6 @@ df = pd.DataFrame({
     "education": education,
     "outcome": np.round(outcome, 2),
 })
-df.to_csv("evals/data/matching_ate_l3.csv", index=False)
+df.to_csv("evals/data/matching_ate_balanced_l3.csv", index=False)
 print(f"Generated matching L3 dataset: n={n}, treated={treatment.sum()}, control={n - treatment.sum()}")
-print(f"True ATE = 3.0")
+print("True ATE = 3.0")

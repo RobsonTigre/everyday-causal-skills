@@ -115,6 +115,20 @@ permission to ask a second first-turn question.
 
 Address risks already disclosed in the first answer, before the single question.
 
+- Tie your first choice to the specific effect and an unresolved fact. Say
+  what would change your choice, which assumption is hardest to defend and
+  how its failure would distort the comparison. Contrast the best alternative
+  or explain why it cannot answer the same question. A cutoff for early access
+  can identify a different population from a later rollout. Explain what
+  early access would mean for an uncontaminated pre-period.
+- For DiD, describe the provisional `/causal-did` panel with unit and time
+  identifiers, outcome, first treatment period and explicit never-treated or
+  not-yet-treated comparison status. Explain how anticipation, spillovers or
+  unequal untreated trends could distort the comparison in this setting.
+- When pre-treatment enrollment drivers and overlap support a comparison,
+  name a provisional adjustment method and explain why. Rich demographics
+  alone cannot establish that all common causes were measured.
+
 - If a variable could be a confounder or mediator, recommend mapping a causal
   graph with `/causal-dag` before choosing an estimator or adjustment set. A
   prior common cause may need adjustment. Controlling for a later consequence
