@@ -7,7 +7,7 @@ references:
   - references/assumptions/matching.md
   - references/method-registry.md
   - references/lessons.md
-dataset: evals/data/matching_good_overlap.csv
+dataset: evals/data/matching_att_supported.csv
 dataset_contract:
   columns: [id, treatment, x1, x2, outcome]
   n_rows: 1000

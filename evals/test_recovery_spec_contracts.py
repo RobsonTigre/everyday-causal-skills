@@ -687,3 +687,19 @@ def test_r_att_template_checks_its_own_adjustment():
                  if 'estimand = "ATT"' in b and "bal.tab(" in b)
     assert block.index("Diff.Adj") < block.index("feols(")
     assert "print(coef(mod_ipw)" in block and "confint(mod_ipw" in block
+
+
+def test_matching_estimation_samples_have_comparisons_for_each_profile():
+    import pandas as pd
+
+    for layer, name, columns, diagnostic, size in [
+        (3, "matching_ate", ["age", "income", "education"], "matching_ate_balanced_l3", 500),
+        (4, "matching_pedagogy_clean", ["x1", "x2"], "matching_good_overlap", 1000),
+    ]:
+        original = pd.read_csv(ROOT / f"evals/data/{diagnostic}.csv")
+        assert original.groupby(columns).treatment.nunique().min() == 1
+        data = pd.read_csv(ROOT / _case(layer, name)["dataset"])
+        assert len(data) == size and data.id.is_unique
+        rates = data.groupby(columns).treatment.mean()
+        assert 0 < rates.min() < rates.max() < 1, name
+        assert data.groupby(columns + ["treatment"]).outcome.nunique().max() > 1

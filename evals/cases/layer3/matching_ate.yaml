@@ -6,7 +6,7 @@ references:
   - references/assumptions/matching.md
   - references/method-registry.md
   - references/lessons.md
-dataset: evals/data/matching_ate_balanced_l3.csv
+dataset: evals/data/matching_ate_supported.csv
 language: python
 user_message: |
   I have observational data on 500 individuals. Treatment was assigned based on age,
