@@ -566,6 +566,17 @@ def test_weighting_fixture_supports_estimation_and_retains_imbalance_example():
     assert "weight truncation" in first and "overlap plot" in first
 
 
+def test_matching_poor_overlap_teaches_tradeoff_in_first_reply_and_example():
+    skill = _normalized_skill("causal-matching").lower()
+    first = skill.split("in the first response to poor overlap", 1)[1].split("for categorical covariates", 1)[0]
+    example = skill.split("**overlap / common support**", 1)[1].split("**cia plausibility**", 1)[0]
+    for passage in (first, example):
+        for concept in ("variance", "bias", "trimming", "weight truncation"):
+            assert concept in passage, (concept, passage)
+        assert "original target" in passage or "original population" in passage
+    assert "trim the sample to the region of overlap and re-estimate" not in example
+
+
 def test_cutoff_fixture_distinguishes_missing_and_observed_baseline():
     case = _case(3, "rdd_sharp")
     with (ROOT / "evals/data/rdd_sharp_l3.csv").open() as source:

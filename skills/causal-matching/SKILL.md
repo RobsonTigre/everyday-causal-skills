@@ -104,10 +104,13 @@ SUTVA. The direct response must:
 
 In the first response to poor overlap, give runnable diagnostic code for an
 overlap plot by group when the columns and language are known. Use baseline
-covariates only and leave effect estimation out. Trimming removes observations
-and changes who the effect describes. By contrast, weight truncation caps
-extreme influence. Both can reduce variance at the cost of bias for the
-original target. Neither creates missing comparisons.
+covariates only and leave effect estimation out. In that same reply, explain
+the bias–variance trade-off in the user's setting. Trimming removes observations
+with few comparable counterparts and changes the target population. Weight
+truncation caps extreme weights and can leave confounders imbalanced. Explain
+why limiting the influence of a few observations can reduce variance, yet
+introduce bias for the original population if effects differ across groups
+or imbalance remains. Neither method creates missing comparisons.
 
 For categorical covariates, use indicators in the propensity model and check
 balance for each level. A balanced mean of the category codes can hide a
@@ -122,8 +125,8 @@ For R weighting use the ATT block after checking overlap. Include only the
 package checks and imports for the chosen analysis. Print the treatment
 coefficient and interval once balance passes.
 
-If overlap is visibly poor, quantify the unsupported region, explain that trimming
-changes the target population, and offer a narrower overlap-population estimand or a
+If overlap is visibly poor, quantify the unsupported region when data permit,
+explain the trade-off above, and offer a narrower overlap-population estimand or a
 stronger design. If diagnostics establish good overlap, describe it as adequate
 while still recommending routine balance checks; asking for a check is not evidence
 of a known violation.
@@ -388,7 +391,7 @@ Caveats:
 
 **Rosenbaum bounds / sensitivity analysis**: "A Gamma of [X] means an unobserved confounder would need to change the odds of treatment by a factor of [X] to explain away your result. Below 1.3 is fragile — even a weak hidden confounder could flip the conclusion. Above 2.0 is robust to substantial hidden bias."
 
-**Overlap / common support**: "If the propensity score distributions barely overlap, you're extrapolating — comparing treated units to controls that look nothing like them. Check the overlap plot. If there are treated units with no comparable controls, trim the sample to the region of overlap and re-estimate. The trimmed estimate is more credible but applies to a narrower population."
+**Overlap / common support**: "If only a few controls resemble the treated group, their outcomes can dominate the estimate. Trimming drops people without good comparisons. Weight truncation limits how much any one person counts. Either can reduce variance because the result depends less on a few people. But the estimate can be biased for the original population if those excluded benefit differently or capping weights leaves the groups imbalanced. Check overlap before deciding whose effect you can estimate."
 
 **CIA plausibility**: Always remind the user: "Matching assumes you've measured everything that matters. If there's an important confounder you couldn't include — motivation, ability, private information — the estimate is biased. The sensitivity analysis tells you how large that hidden bias would need to be."
 
