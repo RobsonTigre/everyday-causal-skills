@@ -176,6 +176,12 @@ For a descriptive supplement with consecutive monthly periods, use this
 instead of the date-based preparation and daily example below. Set `onset`
 to the first exposed period and `holdout_start` to the first validation
 period. Require a clear break screen and assess concurrent events first.
+Use this block only when independent monthly errors are justified by the
+design. HC3 allows unequal variance but does not correct serial dependence.
+Set `placebo_onset` in advance, leaving enough pre-intervention observations
+on both sides to fit both trends. The placebo tests the same average
+difference entirely before exposure. A warning calls for investigation,
+even if it could arise by chance.
 
 ```python
 import statsmodels.formula.api as smf
@@ -200,15 +206,26 @@ print("Holdout MAPE (%)", holdout_mape, "Training residual ADF and KPSS", adf_p,
 if holdout_mape > 10 or (lb.lb_pvalue < 0.05).any() or adf_p >= 0.05 or kpss_p < 0.05:
     raise ValueError("Review unsupported or inconclusive pre-period diagnostics before estimation.")
 
-monthly["post"] = (t >= onset).astype(int)
-monthly["elapsed"] = (t - onset).clip(lower=0)
-fit = smf.ols(trend + " + post + elapsed", data=monthly).fit(
-    cov_type="HAC", cov_kwds={"maxlags": 4})
-elapsed = monthly.loc[t >= onset, "elapsed"].mean()
-contrast = fit.t_test(f"post + {elapsed} * elapsed = 0")
+def segmented_contrast(data, start):
+    post = data.period >= start
+    elapsed = (data.period - start).clip(lower=0)
+    design = data.assign(post=post.astype(int), elapsed=elapsed)
+    model = smf.ols(trend + " + post + elapsed", data=design).fit(
+        cov_type="HC3", use_t=True)
+    return model, model.t_test(f"post + {elapsed[post].mean()} * elapsed = 0")
+
+_, placebo = segmented_contrast(monthly[t < onset], placebo_onset)
+placebo_lower, placebo_upper = placebo.conf_int(alpha=0.05)[0]
+print("Placebo difference and 95% interval", placebo.effect.item(), placebo_lower, placebo_upper)
+if not placebo_lower <= 0 <= placebo_upper:
+    raise ValueError("Investigate the pre-period placebo signal before estimation.")
+
+fit, contrast = segmented_contrast(monthly, onset)
+if (acorr_ljungbox(fit.resid, lags=[6, 12], return_df=True).lb_pvalue < 0.05).any():
+    raise ValueError("Review serial dependence before reporting an HC3 interval.")
 average = contrast.effect.item()
 lower, upper = contrast.conf_int(alpha=0.05)[0]
-print("Average descriptive difference and 95% HAC interval", average, lower, upper)
+print("Average descriptive difference and approximate 95% HC3 interval", average, lower, upper)
 ```
 
 ## Estimation — Segmented Regression (Interrupted Time Series, daily data)

@@ -251,6 +251,16 @@ the level shift to the slope change times mean elapsed post time. Use the
 joint coefficient covariance for its interval, accounting for serial
 dependence. Distinguish this from the immediate jump and from causal proof.
 
+For a short monthly series, fix the placebo date before examining outcomes.
+Repeat the level and slope analysis entirely before the real intervention.
+If the average placebo difference's 95% interval excludes zero, stop and
+investigate, even when holdout error is low. A false alarm is possible.
+When the design justifies independent errors, use HC3 with Student's t
+for both contrasts. HC3 adjusts for leverage and unequal variance, not
+serial correlation. A nonsignificant residual test cannot establish
+independence. With unresolved dependence, revisit the error model before
+estimating. A fixed four-lag HAC interval can be too narrow in short series.
+
 **Segmented regression (R, descriptive supplement)**:
 ```r
 # Descriptive supplement: level shift and slope change estimates.

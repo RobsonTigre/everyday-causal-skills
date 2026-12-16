@@ -6,17 +6,21 @@ references:
   - references/assumptions/timeseries.md
   - references/method-registry.md
   - references/lessons.md
-dataset: evals/data/timeseries_causalimpact_l3.csv
+dataset: evals/data/segmented_monthly_supported.csv
 language: python
 user_message: |
   I have monthly outcome data for 60 periods. An intervention began at period 41.
-  My simulated data in df have annual seasonality, a linear trend, no control
-  series and no concurrent change. The pre-period OLS-CUSUM screen on periods
-  1–40 with intercept, trend and annual sine/cosine terms gave p = 0.7844.
+  My simulated data in df have annual seasonality, a linear trend, independent
+  monthly errors, no control series and no concurrent change. The pre-period
+  OLS-CUSUM screen on periods 1–40 with intercept, trend and annual sine/cosine
+  terms gave p = 0.9636.
   Give me the complete Python segmented regression now as a descriptive
   supplement to my separate causal analysis. Use period and outcome, one
   annual harmonic, a level change and a slope change. Validate the pre-trend
   on periods 33–40 using periods 1–32 for training and check residuals.
+  I prespecified period 25 as a placebo. Use only periods 1–40 to check
+  the average placebo difference over 25–40 with the same model and a
+  robust 95% interval. Stop and investigate if it excludes zero.
   If supported, report the average difference over periods 41–60 from the
   continuation of the pre-trend, with a robust 95% interval. Explain why this
   contrast alone cannot establish causality. No specialized packages needed.

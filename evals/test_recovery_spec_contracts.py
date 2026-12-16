@@ -582,8 +582,35 @@ def test_cutoff_fixture_distinguishes_missing_and_observed_baseline():
     assert "unavailable" in _normalized_skill("causal-rdd")
 
 
+def _monthly_segmented(frame):
+    import numpy as np
+
+    template = (ROOT / "templates/python/timeseries.md").read_text()
+    block = template.split("## Monthly segmented regression")[1].split("```python\n")[1].split("```")[0]
+    scope = {"df": frame, "np": np, "onset": 41, "holdout_start": 33, "placebo_onset": 25}
+    return block, scope
+
+
+def test_segmented_stops_on_early_signal_before_reporting_estimate():
+    import pandas as pd
+    import pytest
+
+    original = pd.read_csv(ROOT / "evals/data/timeseries_causalimpact_l3.csv")
+    for shift in (0, 3):
+        frame = original.copy()
+        frame.loc[frame.period >= 25, "outcome"] += shift
+        block, scope = _monthly_segmented(frame)
+        with pytest.raises(ValueError, match="placebo" if not shift else "pre-period|placebo"):
+            exec(block, scope)
+        assert "average" not in scope
+        if not shift:
+            assert scope["holdout_mape"] == pytest.approx(3.0454, abs=0.001)
+            assert scope["placebo_lower"] == pytest.approx(0.0467, abs=0.001)
+
+
 def test_segmented_request_has_seasonal_preflight_and_known_average():
     import numpy as np
+    import statsmodels.api as sm
     from statsmodels.stats.diagnostic import breaks_cusumolsresid
 
     case = _case(3, "timeseries_causalimpact")
@@ -597,17 +624,21 @@ def test_segmented_request_has_seasonal_preflight_and_known_average():
     import pandas as pd
     import pytest
 
-    template = (ROOT / "templates/python/timeseries.md").read_text()
-    block = template.split("## Monthly segmented regression")[1].split("```python\n")[1].split("```")[0]
+    assert "independent" in case["user_message"] and "period 25" in case["user_message"]
+    assert "HC3" in _normalized_skill("causal-timeseries")
     frame = pd.DataFrame(data)
-    scope = {"df": frame, "np": np, "onset": 41, "holdout_start": 33}
+    block, scope = _monthly_segmented(frame)
     exec(block, scope)  # noqa: S102 - execute the repository template
     expected = case["expected"]
     assert scope["average"] == pytest.approx(expected["true_effect"], abs=expected["tolerance"])
-    assert scope["lower"] < scope["average"] < scope["upper"]
-    assert scope["holdout_mape"] == pytest.approx(3.0454, abs=0.001)
+    design = np.column_stack([x, t >= 41, np.maximum(t - 41, 0)])
+    fit = sm.OLS(y, design).fit(cov_type="HC3", use_t=True)
+    interval = fit.t_test([0, 0, 0, 0, 1, 9.5]).conf_int()[0]
+    np.testing.assert_allclose([scope["lower"], scope["upper"]], interval)
+    assert scope["placebo_lower"] <= 0 <= scope["placebo_upper"]
+    assert 2.82 <= scope["holdout_mape"] <= 4.18
     frame.loc[frame.period.between(33, 40), "outcome"] *= 2
-    failed = {"df": frame, "np": np, "onset": 41, "holdout_start": 33}
+    _, failed = _monthly_segmented(frame)
     with pytest.raises(ValueError, match="pre-period"):
         exec(block, failed)  # noqa: S102 - exercise the same template on a failed holdout
     assert "average" not in failed
