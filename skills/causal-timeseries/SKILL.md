@@ -194,6 +194,9 @@ Generate complete analysis code. Read the appropriate template from `templates/r
 
 **CausalImpact (R)**: Use the guarded CausalImpact block in
 `templates/r/timeseries.md`. Use `point.pred` for withheld predictions.
+For the holdout plot, use `index(held)` for dates and convert both columns
+to numeric vectors before plotting or computing `range(observed, predicted)`.
+Calling `c()` on the two zoo series tries to append overlapping dates.
 Keep both the placebo and training diagnostics before the final fit.
 Read the average from row 1 of `impact$summary` and the cumulative effect from row 2.
 

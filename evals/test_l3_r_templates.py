@@ -146,6 +146,28 @@ def test_causalarima_template_runs_against_its_own_case_fixture():
     assert ci_lower < exec_result["estimate"] < ci_upper, (ci_lower, exec_result["estimate"], ci_upper)
 
 
+def test_causalimpact_holdout_plot_keeps_dates_and_covers_both_series():
+    block = _block_containing("CausalImpact(")
+    holdout = block[block.index("held <-"):block.index("# Test one-step")]
+    # Predictions outside the observed range must remain visible on the same dates.
+    script = """
+library(zoo)
+dates <- as.Date("2022-01-01") + 0:4
+pre <- zoo(cbind(response = 1:5, point.pred = c(1:3, -10, 20)), dates)
+validation <- list(series = pre)
+train <- 3
+pdf(NULL)
+""" + holdout + """
+limits <- par("usr")
+stopifnot(dev.cur() > 1, limits[1] <= as.numeric(dates[4]),
+          limits[2] >= as.numeric(dates[5]), diff(limits[1:2]) < 2,
+          limits[3] <= -10, limits[4] >= 20)
+dev.off()
+"""
+    result = _execute_code(script, language="r")
+    assert result["ran"], result
+
+
 def test_causalimpact_controls_template_runs_against_its_own_case_fixture():
     import yaml
 

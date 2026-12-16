@@ -73,7 +73,16 @@ max_mape <- 5  # illustrative percentage for a positive outcome
 validation <- CausalImpact(pre, index(pre)[c(1, train)], index(pre)[c(train + 1, nrow(pre))],
                            model.args = model.args)
 held <- validation$series[(train + 1):nrow(pre), ]
-holdout_mape <- 100 * mean(abs(1 - held[, "point.pred"] / held[, "response"]))
+observed <- as.numeric(held[, "response"])
+predicted <- as.numeric(held[, "point.pred"])
+holdout_mape <- 100 * mean(abs(1 - predicted / observed))
+
+# The two zoo columns share dates. Combine only their numeric values for limits.
+plot(index(held), observed, type = "o", ylim = range(observed, predicted),
+     xlab = "Date", ylab = "Outcome", main = "Holdout: observed and predicted")
+lines(index(held), predicted, type = "o", col = "steelblue", lty = 2)
+legend("topleft", c("Observed", "Predicted"), col = c("black", "steelblue"),
+       lty = 1:2, bty = "n")
 
 # Test one-step training errors after burn-in, excluding the first observation.
 errors <- validation$model$bsts.model$one.step.prediction.errors
