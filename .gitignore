@@ -98,3 +98,19 @@ repo-cover.png
 # Quarto render output of README.md
 README.html
 README_files/
+
+# Local agent instructions, plans and review material
+/AGENTS.md
+/.scratch/
+/.hermes/
+/evals/gold/reviews/
+/evals/proposals/
+/evals/results/*-20??-??-??/
+/evals/cases/layer4/.gitkeep
+/evals/cases/layer5/.gitkeep
+
+# Local ads and cover production files
+/causal-skills-ads.jpeg
+/causal-skills-ads.png
+/assets/cover/index.html
+/assets/cover/render-gif.mjs
