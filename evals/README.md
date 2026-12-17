@@ -62,7 +62,7 @@ Changed source and case contents invalidate resume through the existing measurem
 fingerprint. Layer 5 question IDs and required flags also enter the gate fingerprint.
 Recompiling old aggregate-only evidence against the new required question cannot
 produce a current PASS. Archived verdicts remain historical records, and a local
-recompile cannot produce release evidence. A fresh frozen candidate needs fresh runs.
+recompile cannot produce release evidence. Only verified five-run cases can carry over between candidates.
 
 Being logged out is not a quality result. Codex account/configuration checks exit **3**
 before creating a new measurement directory. If a later preflight fails, an existing
@@ -120,14 +120,57 @@ honours:
 EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -u evals/sweep.py ...
 ```
 
-For a release sweep, preserve the complete release command and let failures
-propagate:
+### Certifying a release
+
+1. Freeze a clean candidate. Review the complete relevant history, including failures
+   and follow-ups. Put one SHA-256 digest, two spaces and a ledger path per line in
+   an inventory, oldest sweep first. Relative paths start at the inventory directory.
+   Keep the original ledgers and Git revisions available, including the original
+   source of each previously reused case. Review the inventory independently and
+   store its approved SHA-256 separately. A local checksum alone proves neither
+   authorship nor completeness. Never select only passing ledgers.
+
+2. Preview from the repository root. Set `INVENTORY` to that inventory file.
 
 ```bash
-EVAL_PYTHON="$PWD/.venv/bin/python" .venv/bin/python -u evals/sweep.py \
-  --runs 5 --workers 3 --config evals/config.release.yaml \
-  --release-verdict vX.Y.Z
+export EVAL_PYTHON="$PWD/.venv/bin/python"
+"$EVAL_PYTHON" -u evals/sweep.py --plan --workers 3 \
+  --config evals/config.release.yaml --evidence "$INVENTORY"
 ```
+
+The preview uses local version probes and saved Codex calls. It runs no models or
+saved programs and writes no sweep. A dirty preview is provisional. Review each
+`REUSE`, `FRESH` and `BLOCK` line. Reuse requires all five valid runs together,
+matching measurement inputs and the current gates. A verified failure stops
+dispatch. Uncertain cases require five new runs. Replay cannot detect unreported
+provider changes or independently validate the original execution of generated code.
+
+3. After authorization, set `APPROVED_SHA256` to the independently reviewed
+   inventory digest and replace `vX.Y.Z` with the release version.
+
+```bash
+"$EVAL_PYTHON" -u evals/sweep.py --runs 5 --workers 3 \
+  --config evals/config.release.yaml --release-verdict vX.Y.Z \
+  --evidence "$INVENTORY" --approve-evidence "$APPROVED_SHA256"
+```
+
+Each invocation has a two-hour dispatch window with ten seconds reserved for shutdown.
+The estimate schedules the longest pending cases first using recorded turn times
+and adds 15% overhead. Retries, rate limits, code execution and local checks can take
+longer. Unknown or excessive estimates stop before model calls. An explicitly
+authorized `--override-budget` records the exception and keeps the deadline.
+For an all-fresh audit, omit both evidence flags and authorize that exception
+because duration is unknown.
+
+4. On a budget pause (exit 2), keep the whole sweep directory. Add
+   `--resume evals/results/sweep-…/ledger.json` to the preview and then to the
+   authorized release command for another window. Use the same candidate,
+   inventory and environment. Resume checks the fingerprint, imported results
+   and fresh slot files, and estimates only remaining work.
+
+Only a complete PASS writes release verdicts and history. Inspect the local
+sweep directory for failures or missing measurements. The verdict lists each
+case's origin and reason, plus the source commit, sweep and digest for reused cases.
 
 Avoid piping this command through `tee`, because a default shell pipeline can
 hide the sweep's nonzero exit status. If a transcript is required, enable

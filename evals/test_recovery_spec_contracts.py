@@ -562,7 +562,7 @@ def test_weighting_fixture_supports_estimation_and_retains_imbalance_example():
     expected = case["expected"]
     assert abs(assess(case["dataset"]) - expected["true_effect"]) <= expected["tolerance"]
     assert "after weighting" in _normalized_case_rubric(4, "matching_pedagogy_clean")
-    first = _normalized_skill("causal-matching")
+    first = _normalized_skill("causal-matching").lower()
     assert "weight truncation" in first and "overlap plot" in first
 
 

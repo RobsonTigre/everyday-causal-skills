@@ -37,6 +37,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import release_budget  # noqa: E402
 import runner  # noqa: E402
 import scorer  # noqa: E402
 from validate_cases import validate_tree, warn_tree  # noqa: E402
@@ -79,7 +80,8 @@ _CONTENT_TREES: tuple[tuple[str, str], ...] = (
     ("evals/fixtures", "*"),
 )
 
-_HARNESS_FILES = ("scorer.py", "runner.py", "validate_cases.py", "sweep.py")
+_CODEX_HARNESS_FILES = ("codex_backend.py", "codex_files.py", "codex_models.json")
+_HARNESS_FILES = ("scorer.py", "runner.py", "validate_cases.py", "sweep.py", "reuse.py", "release_budget.py")
 
 _MANIFEST_PATHS = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
@@ -451,7 +453,7 @@ def build_fingerprint(config: dict, case_paths: list[str],
         import codex_backend
 
         codex = codex_backend.metadata(config.get("model", ""), config.get("reasoning_effort", "high"))
-        codex_harness = ("codex_backend.py", "codex_files.py", "codex_models.json")
+        codex_harness = _CODEX_HARNESS_FILES
 
     h = hashlib.sha256()
     for p in sorted(case_paths):
@@ -636,7 +638,7 @@ def canary_judge(config: dict) -> None:
         raise RuntimeError(f"judge canary returned {answers}, expected [True, False]")
 
 
-def canary_skill(config: dict) -> None:
+def canary_skill(config: dict, timeout: float = 120) -> None:
     """The plain skill path must return non-empty text on exit 0.
 
     This is also the authentication check: a logged-out CLI exits nonzero here, with
@@ -648,7 +650,7 @@ def canary_skill(config: dict) -> None:
 
         try:
             text, _ = scorer.invoke_codex("Reply with exactly: OK", config, model=config.get("model", ""),
-                                          timeout=120, label="SKILL CANARY")
+                                          timeout=timeout, label="SKILL CANARY")
         except codex_backend.CodexError as error:
             raise RuntimeError(f"Codex skill canary: {error}") from error
         if not text.strip():
@@ -659,7 +661,7 @@ def canary_skill(config: dict) -> None:
          "--model", scorer._MODEL_MAP.get(config.get("model", ""), config.get("model", "sonnet")),
          "--output-format", "text", "--tools", "",
          "--no-session-persistence", "--setting-sources", "local"],
-        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     if proc.returncode != 0:
         raise RuntimeError(
             f"skill canary exited {proc.returncode}: "
@@ -860,21 +862,44 @@ def preflight_static(config: dict, backend: str, strict_warnings: bool = False) 
             print(f"    {w}")
 
 
-def preflight_canaries(config: dict, attempts: int = 3, wait: float = 60.0) -> None:
+def preflight_canaries(config: dict, attempts: int = 3, wait: float = 60.0,
+                       deadline: float | None = None) -> None:
     """The external-call half: refuse to burn a measurement window on a bad environment.
 
     These are the only model calls preflight makes. `--skip-preflight` is how a caller
     declines them.
     """
+    def remaining():
+        seconds = int(deadline - time.monotonic())
+        if seconds < 1:
+            raise TimeoutError("Release budget exhausted during preflight.")
+        return seconds
+
     last = None
     for attempt in range(1, attempts + 1):
+        canary_config = config
+        if deadline is not None:
+            seconds = remaining()
+            judge = config.get("judge", {})
+            timeout = int(judge.get("timeout", 120))
+            retries = int(judge.get("max_attempts", 3)) - 1
+            backoff = float(judge.get("retry_backoff", 5)) * (2 ** retries - 1)
+            # Near cutoff let the outer loop alone control retries and backoff.
+            if seconds < timeout * (retries + 1) + backoff:
+                canary_config = {**config, "judge": {**judge, "max_attempts": 1,
+                                                     "timeout": min(timeout, seconds)}}
         try:
-            canary_judge(config)
-            canary_skill(config)
+            canary_judge(canary_config)
+            if deadline is None:
+                canary_skill(config)
+            else:
+                canary_skill(config, timeout=min(120, remaining()))
             return
         except Exception as e:  # noqa: BLE001
             last = e
             print(f"  canary attempt {attempt}/{attempts} failed: {e}")
+            if deadline is not None and remaining() <= wait and attempt < attempts:
+                raise TimeoutError("No release budget for a preflight retry.") from e
             if attempt < attempts and wait:
                 time.sleep(wait)
     raise RuntimeError(f"preflight failed after {attempts} attempts: {last}")
@@ -895,13 +920,15 @@ def preflight(config: dict, backend: str = "cli", attempts: int = 3, wait: float
 # ("status": "done") is never re-run; a requeue wave only re-attempts the
 # slots still missing.
 
-def _read_slot_output(path: Path, name: str) -> dict | None:
+def _read_slot_output(path: Path, name: str, *, release: bool = False) -> dict | None:
     """Recover one valid, matching run record from a completed slot artifact."""
     if not path.exists():
         return None
     try:
         data = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError):
+        return None
+    if release and data.get("release_slot") != [path.parent.name, path.name]:
         return None
     cases = data.get("cases") or []
     if len(cases) != 1 or cases[0].get("name") != name:
@@ -912,7 +939,8 @@ def _read_slot_output(path: Path, name: str) -> dict | None:
     return records[0]
 
 
-def run_one_slot(name: str, slot_index: int, config_path: str, sweep_dir: Path) -> dict | None:
+def run_one_slot(name: str, slot_index: int, config_path: str, sweep_dir: Path,
+                 deadline: float | None = None) -> dict | None:
     """Run exactly one measurement for a case in its own runner process.
 
     Returns the raw run record (valid or invalid — either is a real
@@ -920,15 +948,22 @@ def run_one_slot(name: str, slot_index: int, config_path: str, sweep_dir: Path) 
     output), which means this slot must be retried.
     """
     out_json = sweep_dir / f"case-{name}-slot{slot_index}.json"
-    recovered = _read_slot_output(out_json, name)
+    recovered = _read_slot_output(out_json, name, release=deadline is not None)
     if recovered is not None:
         return recovered
 
-    cmd = [sys.executable, "evals/runner.py", "--case", name,
+    timeout = SLOT_TIMEOUT
+    script = "evals/runner.py"
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            return None
+        script = "evals/release_budget.py"
+    cmd = [sys.executable, script, "--case", name,
            "--runs", "1", "--config", config_path,
            "--json-out", str(out_json), "--no-history"]
     try:
-        proc = scorer.run_subprocess_grouped(cmd, timeout=SLOT_TIMEOUT, cwd=REPO_ROOT)
+        proc = scorer.run_subprocess_grouped(cmd, timeout=timeout, cwd=REPO_ROOT)
         exit_code = proc.returncode
     except subprocess.TimeoutExpired:
         return None
@@ -940,6 +975,10 @@ def run_one_slot(name: str, slot_index: int, config_path: str, sweep_dir: Path) 
         return None
 
     data = json.loads(out_json.read_text())
+    if deadline is not None:
+        # Only a completed worker may bind this measurement to its release slot.
+        data["release_slot"] = [sweep_dir.name, out_json.name]
+        save_ledger(data, out_json)
     cases = data.get("cases") or []
     records = cases[0].get("run_records") if cases else None
     return records[0] if records else None
@@ -1098,7 +1137,7 @@ def _l4_fail_detail(agg: dict, floor: float) -> list[str]:
 
 def run_case_slots(name: str, case_entry: dict, config_path: str, sweep_dir: Path,
                    runs: int, thresholds: dict | None,
-                   checkpoint_slot=None) -> dict:
+                   checkpoint_slot=None, deadline: float | None = None) -> dict:
     """Run only a case's not-yet-accepted slots.
 
     `checkpoint_slot`, when supplied by the coordinator, durably records each
@@ -1111,7 +1150,10 @@ def run_case_slots(name: str, case_entry: dict, config_path: str, sweep_dir: Pat
     for i, slot in enumerate(slots):
         if slot["status"] == "done":
             continue
-        result = run_one_slot(name, i, config_path, sweep_dir)
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        result = run_one_slot(name, i, config_path, sweep_dir,
+                              **({"deadline": deadline} if deadline is not None else {}))
         # A slot is accepted only once it produces a VALID measurement — the
         # same invariant the old whole-case design enforced (runs_valid ==
         # runs_total before "measured"). Exit 2 (measured, but invalid — e.g.
@@ -1132,6 +1174,8 @@ def run_case_slots(name: str, case_entry: dict, config_path: str, sweep_dir: Pat
 
     accepted = [s["result"] for s in slots if s["status"] == "done"]
     if len(accepted) != len(slots):
+        if deadline is not None and time.monotonic() >= deadline:
+            return {"status": "pending", "slots": slots, "error": "release budget exhausted"}
         pending_reasons = sorted({s["last_error"] for s in slots
                                   if s["status"] != "done" and s.get("last_error")})
         return {
@@ -1152,7 +1196,8 @@ def run_case_slots(name: str, case_entry: dict, config_path: str, sweep_dir: Pat
 
 
 def run_wave(ledger: dict, names: list[str], config_path: str, sweep_dir: Path,
-             ledger_path: Path, workers: int, release: bool = False) -> bool:
+             ledger_path: Path, workers: int, release: bool = False,
+             deadline: float | None = None) -> bool:
     """Run one wave. Returns True if release fail-fast stopped it early.
 
     Dispatch is incremental — at most `workers` cases are ever in flight, and
@@ -1192,7 +1237,8 @@ def run_wave(ledger: dict, names: list[str], config_path: str, sweep_dir: Path,
 
         return name, run_case_slots(
             name, case_entry, config_path, sweep_dir, runs, thresholds,
-            checkpoint_slot=checkpoint_slot)
+            checkpoint_slot=checkpoint_slot,
+            **({"deadline": deadline} if deadline is not None else {}))
 
     remaining = list(names)
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1202,6 +1248,8 @@ def run_wave(ledger: dict, names: list[str], config_path: str, sweep_dir: Path,
             while remaining and len(in_flight) < workers:
                 if release and stop["flag"]:
                     return  # fail-fast: nothing new gets queued once it's set
+                if deadline is not None and time.monotonic() >= deadline:
+                    return
                 name = remaining.pop(0)
                 in_flight[pool.submit(work, name)] = name
 
@@ -1228,6 +1276,10 @@ def run_wave(ledger: dict, names: list[str], config_path: str, sweep_dir: Path,
                           f"cases will be submitted (diagnostic sweeps are unaffected)")
             submit_next()
 
+    if remaining and deadline is not None:
+        for name in remaining:
+            ledger["cases"][name]["status"] = "pending"
+        save_ledger(ledger, ledger_path)
     return stop["flag"]
 
 
@@ -1492,6 +1544,18 @@ def render_verdict_md(verdict: dict, current_fingerprint: dict | None = None) ->
             lines.append(f"- **{name}**:")
             lines.extend(f"  - {q}" for q in deferred[name])
 
+    cert = verdict.get("certification")
+    if cert:
+        lines += ["", "## Release evidence", "",
+                  f"{cert['reused']} reused · {cert['fresh']} fresh · {cert['blocked']} blocked",
+                  f"Inventory SHA-256 `{cert['inventory_sha256'] or 'none'}`",
+                  f"Budget override {cert['override']} · {cert['workers']} workers", ""]
+        for name, reason in cert["reasons"].items():
+            source = verdict["cases"][name].get("source")
+            origin = (f"{source['sweep_id']} · commit `{source['commit']}` · SHA-256 `{source['sha256']}`"
+                      if source else "fresh")
+            lines.append(f"- **{name}** — {reason} · {origin}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -1521,7 +1585,7 @@ def recompile_verdict(ledger_path: Path, config: dict) -> tuple[dict, Path]:
     else:
         thresholds_source = "ledger"
 
-    verdict = compile_verdict(ledger)
+    verdict = _verdict_with_sources(ledger)
 
     verdict["recompiled_from"] = str(ledger_path)
     verdict["source_ledger_sha256"] = source_sha
@@ -1643,6 +1707,118 @@ def select_cases(args) -> list[str]:
     return runner.collect_cases(layer=args.only_layer)
 
 
+def _check_fresh_slots(name, case, sweep_dir):
+    import reuse
+
+    slots = case.get("slots", [])
+    if "source" in case or len(slots) != 5:
+        raise ValueError(f"{name} requires five fresh slots")
+    runs = []
+    for i, slot in enumerate(slots):
+        output = sweep_dir / f"case-{name}-slot{i}.json"
+        record = _read_slot_output(output, name, release=True)
+        if slot["status"] == "done":
+            if not record or record != slot["result"]:
+                raise ValueError(f"{name} slot {i} does not match its checkpoint")
+        elif case["status"] == "done":
+            raise ValueError(f"{name} claims completion with missing slots")
+        elif record:
+            slot.update(status="done", result=record)
+        if record:
+            runs.append(record)
+    try:
+        reuse.validate_runs(runs)
+    except (KeyError, IndexError, AttributeError, TypeError, ValueError) as error:
+        raise ValueError(f"{name} has invalid turn evidence: {error}") from error
+    return runs
+
+
+def _certification_plan(args, ledger, config):
+    import reuse
+
+    sources = []
+    digest = None
+    if args.evidence:
+        data = args.evidence.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        print(f"Inventory SHA-256 {digest}")
+        if not args.plan and digest != args.approve_evidence:
+            raise ValueError("approved inventory digest missing or mismatched")
+        for line in data.decode().splitlines():
+            sha, path = line.split("  ", 1)
+            sources.append((args.evidence.parent / path, sha))
+        if not sources:
+            raise ValueError("empty inventory")
+
+    previous = ledger.get("certification", {})
+    if args.resume and digest != previous["inventory_sha256"]:
+        raise ValueError("the approved inventory changed since this release started")
+    decisions = reuse.plan(ledger, config, sources)
+    reasons = {}
+    timings = {}
+    reused = blocked = 0
+    for name, decision in decisions.items():
+        reasons[name] = decision["reason"]
+        timings[name] = decision["seconds"]
+        if "entry" in decision:
+            source = decision["source"]
+            entry = dict(decision["entry"], source=source)
+            if args.resume and ledger["cases"][name] != entry:
+                raise ValueError(f"{name} differs from the approved evidence")
+            ledger["cases"][name] = entry
+            failed = entry["verdict"] != "PASS"
+            blocked += failed
+            reused += not failed
+            action = "BLOCK" if failed else "REUSE"
+            print(f"{action} {name} — {entry['verdict']} from {source['sweep_id']} "
+                  f"{source['commit']} {source['sha256']}")
+        else:
+            case = ledger["cases"][name]
+            runs = _check_fresh_slots(name, case, Path(args.resume).parent) if args.resume else []
+            if len(runs) == 5:
+                contract = _load_ledger_case(name, case)
+                aggregate = runner.aggregate(runs, contract)
+                verdict = runner.case_gate(contract, aggregate, ledger["thresholds"])
+                if case["status"] != "done":
+                    case.update(status="done", aggregate=aggregate, verdict=verdict,
+                                runs_valid=5, runs_total=5, error=None, invalid_reasons=[])
+                elif aggregate != case["aggregate"] or verdict != case["verdict"]:
+                    raise ValueError(f"{name} results disagree with its five slots")
+                if verdict != "PASS":
+                    blocked += 1
+                    print(f"BLOCK {name} — {verdict} in this sweep")
+                    continue
+            print(f"FRESH {name} — {reasons[name]}")
+    fresh = len(decisions) - reused - blocked
+    estimate = release_budget.estimate_seconds(ledger, timings, args.workers)
+    duration = "unknown" if estimate is None else f"{estimate / 60:.2f} min"
+    print(f"{reused} reused · {fresh} fresh · {blocked} blocked · "
+          f"{args.workers} workers · estimated {duration} · budget 120 min")
+    ledger["certification"] = {"inventory_sha256": digest, "reused": reused, "fresh": fresh,
+                               "blocked": blocked, "workers": args.workers,
+                               "estimate_seconds": estimate,
+                               "override": args.override_budget or previous.get("override", False),
+                               "reasons": reasons}
+    if args.override_budget:
+        print("Budget override enabled. The dispatch deadline still applies.")
+    issue = release_budget.refusal(estimate, override=args.override_budget)
+    if issue and not blocked:
+        if not args.plan:
+            raise ValueError(issue)
+        print(issue)
+    return timings
+
+
+def _verdict_with_sources(ledger):
+    verdict = compile_verdict(ledger)
+    if "certification" in ledger:
+        verdict["certification"] = ledger["certification"]
+        for name, case in ledger["cases"].items():
+            if "source" in case:
+                verdict["cases"][name]["source"] = case["source"]
+    return verdict
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="everyday-causal-skills eval sweep")
     parser.add_argument("--runs", type=int, default=5)
@@ -1669,9 +1845,16 @@ def main() -> int:
                              "release preconditions (clean tree, EVAL_PYTHON set, "
                              "zero case warnings)")
     parser.add_argument("--notes", type=str, default="")
+    parser.add_argument("--plan", action="store_true", help="preview a release offline")
+    parser.add_argument("--evidence", type=Path, help="reviewed sha256sum inventory, oldest first")
+    parser.add_argument("--approve-evidence", help="independently approved SHA-256 of the inventory")
+    parser.add_argument("--override-budget", action="store_true",
+                        help="allow an unknown or excessive estimate within the dispatch window")
     args = parser.parse_args()
 
     release = args.release_verdict
+    deadline = time.monotonic() + release_budget.DEFAULT_SECONDS - release_budget.RESERVE_SECONDS
+    bounds = {"deadline": deadline} if release else {}
 
     # Checked before ANY file is written, and before the config is even loaded.
     #
@@ -1689,6 +1872,20 @@ def main() -> int:
               "measurement, fix it and re-run the release sweep from a frozen worktree.")
         return 2
 
+    if args.plan or release:
+        if Path.cwd() != REPO_ROOT:
+            print("Run certification from the repository root.")
+            return 3
+        if args.workers < 1 or args.runs != 5 or args.cases or args.only_layer is not None:
+            print("Certification requires the full suite, five runs and at least one worker.")
+            return 3
+        if Path(args.config).resolve() != REPO_ROOT / RELEASE_CONFIG:
+            print(f"Certification requires --config {RELEASE_CONFIG}")
+            return 3
+    if (args.evidence and not (release or args.plan)) or (args.approve_evidence and not args.evidence):
+        print("Evidence requires a certification inventory and --plan or --release-verdict.")
+        return 3
+
     config = runner.load_config(args.config)
 
     # Resolved before anything is written or measured, so it can be recorded with the
@@ -1699,7 +1896,11 @@ def main() -> int:
         print(f"Refusing to run: {e}")
         return 3
 
-    if backend == "codex-cli" and not args.recompile:
+    if args.plan and (args.recompile or release):
+        print("--plan is an offline preview only")
+        return 3
+
+    if backend == "codex-cli" and not (args.recompile or args.plan):
         availability = backend_availability(backend, config)
         if availability:
             print("Refusing to run: " + "; ".join(availability))
@@ -1727,7 +1928,16 @@ def main() -> int:
         ledger_path = Path(args.resume)
         ledger = load_ledger(ledger_path)
         sweep_dir = ledger_path.parent
-        if _is_v1_ledger(ledger):
+        if ("certification" in ledger) != bool(release or args.plan):
+            print("Refusing to switch between release certification and diagnostics on resume.")
+            return 3
+        if release or args.plan:
+            suite = {Path(p).stem: p for p in runner.collect_cases()}
+            if (sweep_dir.name != ledger["sweep_id"] or not suite or suite != {n: c["path"] for n, c in ledger["cases"].items()}
+                    or ledger["runs_per_case"] != 5 or ledger["thresholds"] != config["thresholds"]):
+                print("Refusing to resume an incomplete suite or changed release policy.")
+                return 3
+        elif _is_v1_ledger(ledger):
             print("Refusing to resume: this ledger predates run-slot checkpointing "
                   "(no per-slot state) and cannot be safely resumed under the new "
                   "harness. Start a fresh sweep instead.")
@@ -1754,17 +1964,35 @@ def main() -> int:
         if reset:
             print(f"Resuming: {reset} case(s) had a slot still marked running when "
                   f"the sweep stopped — reset to pending for this attempt.")
-            save_ledger(ledger, ledger_path)
         print(f"Resuming {ledger['sweep_id']} from {ledger_path}")
     else:
         case_paths = select_cases(args)
+        if (release or args.plan) and not case_paths:
+            print("Certification requires a nonempty full suite.")
+            return 3
         ts = datetime.now().strftime("%Y-%m-%d_%H%M%S")
         sweep_id = f"sweep-{ts}_pid{os.getpid()}"
         sweep_dir = REPO_ROOT / "evals" / "results" / sweep_id
-        sweep_dir.mkdir(parents=True, exist_ok=True)
         ledger = new_ledger(sweep_id, case_paths, args.runs, config,
                             args.max_requeues, args.config, backend)
         ledger_path = sweep_dir / "ledger.json"
+
+    if release or args.plan:
+        if args.plan and ledger["fingerprint"]["dirty_paths"]:
+            print("WARNING: dirty checkout. Preview only. Replan on the clean release candidate.")
+        try:
+            timings = _certification_plan(args, ledger, config)
+        except (OSError, ValueError) as error:
+            print(f"Refusing certification: {error}")
+            return 3
+        if args.plan:
+            return 0
+
+    if args.resume:
+        if reset or release:
+            save_ledger(ledger, ledger_path)
+    else:
+        sweep_dir.mkdir(parents=True, exist_ok=True)
         save_ledger(ledger, ledger_path)
         print(f"Sweep {sweep_id}: {len(case_paths)} case(s) × {args.runs} run(s) "
               f"[backend={backend}]")
@@ -1782,33 +2010,46 @@ def main() -> int:
         print(_preflight_failure_note(ledger_path))
         return 3
 
-    if not args.skip_preflight:
+    def pause():
+        print(f"Budget exhausted. Resume the same release with --resume {ledger_path}")
+        return 2
+
+    pending = [n for n, c in ledger["cases"].items() if c["status"] != "done"]
+    if release and ledger["certification"]["blocked"]:
+        pending = []
+    if pending and not args.skip_preflight:
         try:
-            preflight_canaries(config)
+            preflight_canaries(config, **bounds)
+        except TimeoutError:
+            return pause()
         except Exception as e:  # noqa: BLE001
             print(f"PREFLIGHT FAILED: {e}")
             print(_preflight_failure_note(ledger_path))
             return 3
         print("  judge and skill path healthy")
-    else:
+    elif args.skip_preflight:
         print("  canaries skipped (--skip-preflight); static checks passed")
 
-    pending = [n for n, c in ledger["cases"].items() if c["status"] != "done"]
     wave = 0
     while pending and wave <= ledger["max_requeues"]:
         if wave:
             print(f"\nRequeue wave {wave}: {len(pending)} case(s) that did not measure")
             if not args.skip_preflight:
                 try:
-                    preflight_canaries(config)
+                    preflight_canaries(config, **bounds)
+                except TimeoutError:
+                    return pause()
                 except Exception as e:  # noqa: BLE001
                     print(f"PREFLIGHT FAILED before requeue: {e}")
                     break
         else:
             print(f"\nWave 0: {len(pending)} case(s), {args.workers} at a time")
-        fail_fast = run_wave(ledger, sorted(pending), args.config, sweep_dir, ledger_path,
-                             args.workers, release=bool(release))
+        names = release_budget.launch_order(ledger, timings) if release else sorted(pending)
+        fail_fast = run_wave(ledger, names, args.config, sweep_dir, ledger_path,
+                             args.workers, release=bool(release), **bounds)
         pending = [n for n, c in ledger["cases"].items() if c["status"] != "done"]
+        if release and pending and not fail_fast and time.monotonic() >= deadline:
+            return pause()
         wave += 1
         if fail_fast:
             print("\nRelease fail-fast: a case already measured FAIL, so the rest of "
@@ -1825,6 +2066,12 @@ def main() -> int:
     # is rebuilding the whole fingerprint and comparing it to what the ledger recorded.
     if release:
         blockers = release_preconditions(config, args.config)
+        for name, case in ledger["cases"].items():
+            if "source" not in case and case["status"] == "done":
+                try:
+                    _check_fresh_slots(name, case, sweep_dir)
+                except ValueError as error:
+                    blockers.append(str(error))
         current = build_fingerprint(config,
                                     [str(REPO_ROOT / c["path"])
                                      for c in ledger["cases"].values()],
@@ -1844,7 +2091,7 @@ def main() -> int:
                   f"re-measure from a clean checkout.")
             return 3
 
-    verdict = compile_verdict(ledger)
+    verdict = _verdict_with_sources(ledger)
     (sweep_dir / "verdict.json").write_text(json.dumps(verdict, indent=2))
     (sweep_dir / "verdict.md").write_text(render_verdict_md(verdict))
 
@@ -1852,7 +2099,7 @@ def main() -> int:
     print(f"\n{verdict['overall']} — {t['PASS']} PASS · {t['FAIL']} FAIL · "
           f"{t['UNMEASURED']} UNMEASURED")
     print(f"Verdict: {sweep_dir / 'verdict.md'}")
-    if release:
+    if release and verdict["overall"] == "PASS":
         _write_release_verdict(verdict, release)
         _write_release_history(ledger, verdict, release, config)
 
@@ -1862,4 +2109,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.modules["sweep"] = sys.modules[__name__]  # Offline replay uses this same harness.
     sys.exit(main())
