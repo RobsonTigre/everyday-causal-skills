@@ -63,6 +63,10 @@ cut <- floor(0.6 * nrow(pre))
 placebo <- CausalImpact(pre, index(pre)[c(1, cut)], index(pre)[c(cut + 1, nrow(pre))],
                        model.args = model.args)
 gap <- placebo$summary[1, ]
+placebo_values <- c(gap$AbsEffect, gap$AbsEffect.lower, gap$AbsEffect.upper)
+if (length(placebo_values) != 3L || !all(is.finite(placebo_values))) {
+  stop("Unsupported projection: invalid placebo estimate or interval")
+}
 if (gap$AbsEffect.lower > 0 || gap$AbsEffect.upper < 0) {
   stop("Unsupported projection: pre-treatment placebo failed")
 }

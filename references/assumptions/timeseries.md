@@ -84,7 +84,12 @@ Use a scale-appropriate absolute error if outcomes can be zero. Check serial
 dependence on the fitted training model's one-step errors. A low forecast
 error cannot override a failed placebo or residual diagnostic.
 
-**What violation looks like**: The model's predicted values diverge from the actual pre-treatment outcomes. High MAPE (> 10%) in the pre-period. Residuals show strong autocorrelation (significant Ljung-Box test) or non-normality. The pre-period confidence bands are wide, indicating the model is uncertain even in the period it was trained on.
+**What violation looks like**: The model's predicted values diverge from the actual pre-treatment outcomes. High MAPE (> 10%) in the pre-period. Residuals show strong autocorrelation (significant Ljung-Box test). The pre-period confidence bands are wide, indicating the model is uncertain even in the period it was trained on.
+
+Non-normal innovations challenge Gaussian intervals. For CausalArima, a residual
+bootstrap can still support inference if the innovations are plausibly independent
+and identically distributed. Investigate outliers, changing variance and dependence
+before relying on it (Menchetti et al., 2023, §§4.2 and 4.4).
 
 **Severity if violated**: Serious. Poor pre-treatment fit means the counterfactual prediction is unreliable. The model may over- or underestimate what would have happened without treatment, leading to biased effect estimates. Wide confidence bands may also mean you cannot detect any effect.
 

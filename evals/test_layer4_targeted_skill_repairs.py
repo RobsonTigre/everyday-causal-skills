@@ -302,6 +302,8 @@ def test_timeseries_direct_modes_and_tail_area_interpretation():
         "substantive assumptions",
         "does not mean any diagnostic has run",
         "CausalArima versus CausalImpact",
+        "shared market shock",
+        "outcome alone",
         "only a descriptive supplement",
         "pre-period holdout MAPE",
     ):
@@ -312,6 +314,7 @@ def test_timeseries_direct_modes_and_tail_area_interpretation():
     )
     assert "require the user to report the diagnostic result first" in stage2
     assert "Do not restructure the code" in stage3
+    assert "Panel 1" in stage3 and "preds_lower" in stage3 and "preds_upper" in stage3
 
     for phrase in (
         "posterior tail-area probability",

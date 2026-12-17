@@ -167,13 +167,39 @@ def test_hte_equal_randomization_is_fixed_across_training_folds():
             assert model.predict_proba([[3]])[0, 1] == 0.50
 
 
+@pytest.mark.parametrize("cut", [40, 42])
+def test_python_causalarima_placebo_bootstrap(cut):
+    import numpy as np
+    import pandas as pd
+    from scipy.stats import shapiro
+
+    template = (_REPO_ROOT / "templates/python/timeseries.md").read_text()
+    blocks = re.findall(r"```python\n(.*?)```", template, re.S)
+    block = next((b for b in blocks if "placebo.boot.boot_distribution" in b), None)
+    assert block, "Missing Python CausalArima placebo interval"
+    pre = pd.read_csv(_REPO_ROOT / "evals/data/timeseries_causalarima_l3.csv",
+                      parse_dates=["date"], index_col="date").iloc[:70].copy()
+    scope = {"pre": pre, "cut": cut, "np": np}
+    exec(block, scope)
+    errors = scope["placebo_fit"].model_.arima_res_.standardized_forecasts_error[0, 1:]
+    assert shapiro(errors).pvalue < 0.05
+    paths = scope["placebo"].boot.boot_distribution
+    gaps = pre.outcome.iloc[cut:].mean() - paths.mean(axis=0)
+    assert [scope["placebo_lower"], scope["placebo_upper"]] == pytest.approx(
+        np.quantile(gaps, [0.025, 0.975]))
+
+    pre.loc[pre.index[cut:], "outcome"] += 10
+    with pytest.raises(ValueError, match="placebo"):
+        exec(block, scope)
+
+
 def test_python_causalarima_reports_one_average_and_its_interval():
     import pandas as pd
 
     template = (_REPO_ROOT / "templates/python/timeseries.md").read_text()
     blocks = re.findall(r"```python\n(.*?)```", template, re.S)
     prep = next(b for b in blocks if "set_index(" in b)
-    estimator = next(b for b in blocks if "from pycausalarima" in b)
+    estimator = next(b for b in blocks if "avg_effect = result.norm.average" in b)
     data = pd.read_csv(_REPO_ROOT / "evals/data/timeseries_causalarima_l3.csv")
     scope = {"df": data, "pd": pd}
     exec(prep, scope)

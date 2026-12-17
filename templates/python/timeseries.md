@@ -81,8 +81,32 @@ print(f"Post-treatment: {post_start} to {post_end} ({len(df[post_start:post_end]
 
 ## Estimation — CausalArima (no controls)
 
-Use the sorted date index from Data Preparation. Run this final fit only after
-pre-period diagnostics support projection.
+For the placebo, use only untreated rows (`pre`) in date order. Choose the
+training length `cut` in advance, matching the projection horizon when feasible.
+Check the training innovations for independence and stable dispersion. Stop if
+these assumptions fail or the package falls back to nonrecursive simulation.
+PyCausalArima returns untreated paths, one per column. Average the gap within
+each path before taking quantiles.
+
+```python
+from pycausalarima import CausalArima
+
+placebo_fit = CausalArima(
+    y=pre["outcome"].to_numpy(), dates=pre.index, intervention_date=pre.index[cut],
+    auto=True, ic="aic", alpha=0.05, n_boot=2000,
+)
+placebo = placebo_fit.fit()
+paths = placebo.boot.boot_distribution
+held = pre["outcome"].iloc[cut:].to_numpy()
+gaps = (held[:, None] - paths).mean(axis=0)
+placebo_lower, placebo_upper = np.quantile(gaps, [0.025, 0.975])
+print("Placebo average gap and 95% interval", placebo.norm.average[-1], placebo_lower, placebo_upper)
+if not np.isfinite(gaps).all() or not placebo_lower <= 0 <= placebo_upper:
+    raise ValueError("Unsupported projection: pre-treatment placebo failed")
+```
+
+Run this final fit only after pre-period diagnostics support projection.
+Use the normal interval below only when the final fit supports Gaussian inference.
 
 ```python
 from pycausalarima import CausalArima

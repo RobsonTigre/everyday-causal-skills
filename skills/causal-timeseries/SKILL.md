@@ -105,12 +105,16 @@ and interpretation guide in one response.
   pattern. Emphasize that it cannot absorb treated-series-only concurrent shocks and
   that a longer pre-period improves pattern estimation but does not remove this
   confounding threat.
-- With stable, unaffected controls, use **CausalImpact** to learn the pre-period
-  relationship between the outcome and controls and project that relationship after
-  intervention. Explain that affected controls contaminate the counterfactual and
-  treated-only shocks remain a threat.
-- Compare **CausalArima versus CausalImpact** as the causal-method choice. Segmented
-  regression may accompany either method to describe level and slope changes, but it
+- With stable, unaffected controls, explain how **CausalImpact** learns the
+  pre-period relationship and uses post-period controls to predict the untreated
+  outcome. Even when validity is confirmed, explain why it matters. If pricing
+  changes a control, part of the effect leaks into the counterfactual.
+- Compare **CausalArima versus CausalImpact** with a shared market shock. For example,
+  if demand falls across the market, stable, unaffected controls can carry that
+  decline into CausalImpact's forecast, so the shared drop needn't be attributed
+  to pricing. CausalArima projecting the outcome alone cannot see the new shock.
+  Neither separates pricing from a simultaneous outage unique to this business.
+  Segmented regression may accompany either method to describe level and slope changes, but it
   is only a descriptive supplement, not the principal alternative causal design.
 - Include pre-period holdout MAPE and residual/autocorrelation diagnostics. Plot
   observed and counterfactual series with the confidence or credible interval, not
@@ -198,6 +202,8 @@ For the holdout plot, use `index(held)` for dates and convert both columns
 to numeric vectors before plotting or computing `range(observed, predicted)`.
 Calling `c()` on the two zoo series tries to append overlapping dates.
 Keep both the placebo and training diagnostics before the final fit.
+Copy the template's separate `placebo_values` vector and finite check before
+testing whether the interval includes zero.
 Read the average from row 1 of `impact$summary` and the cumulative effect from row 2.
 
 **CausalArima (R)** — when no control series available:
@@ -223,8 +229,13 @@ cat("95% CI for temporal average effect:", quantile(avg_effect_boot, c(0.025, 0.
 ```
 
 **CausalArima (Python)** — when no control series available:
-Use the CausalArima block in `templates/python/timeseries.md` after its Data
-Preparation step. Pass the sorted date index and the first treated date. For
+Use the CausalArima blocks in `templates/python/timeseries.md` after Data
+Preparation. Preselect the placebo window and use the residual bootstrap
+for its average gap. Report Shapiro–Wilk as a check on Gaussian inference.
+Rejection alone does not invalidate a bootstrap with stable, independent,
+identically distributed innovations. Stop for unsupported dynamics, failed
+holdout or placebo, or unreliable uncertainty. Check the final model separately
+before using normal inference. Pass the sorted date index and the first treated date. For
 the average over the full post-period, use `result.norm.average[-1]`,
 `result.norm.sd_average[-1]` and `result.norm.pvalue_avg_bidirectional[-1]`.
 The printed summary repeats labels across effects.
@@ -241,6 +252,10 @@ ca.plot(type='residuals', max_lags=min(10, len(ca.model_.resid()) // 5))
 `validation.inferences["preds"]` for withheld predictions. Read
 `abs_effect`, `abs_effect_lower` and `abs_effect_upper` from
 `ci.summary_data["average"]`. There is no `abs_effect_sd` row.
+For the final plot, adapt Panel 1 of the Python template to a standalone axis.
+Plot observed outcomes and the counterfactual (`ci.inferences["preds"]`), mark
+the intervention and shade the 95% interval between `preds_lower` and
+`preds_upper` with `fill_between`. Label both lines and the band explicitly.
 
 For a requested monthly descriptive supplement with annual seasonality,
 use the monthly block in `templates/python/timeseries.md` with the supplied

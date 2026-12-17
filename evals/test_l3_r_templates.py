@@ -168,6 +168,15 @@ dev.off()
     assert result["ran"], result
 
 
+def test_causalimpact_placebo_rejects_nonfinite_bounds():
+    block = _block_containing("CausalImpact(")
+    guard = block[block.index("gap <-"):block.index("# Hold out")]
+    script = ("placebo <- list(summary=data.frame(AbsEffect=0, "
+              "AbsEffect.lower=-Inf, AbsEffect.upper=1))\n" + guard)
+    result = _execute_code(script, language="r")
+    assert not result["ran"] and "placebo" in result["error"], result
+
+
 def test_causalimpact_controls_template_runs_against_its_own_case_fixture():
     import yaml
 
